@@ -1,4 +1,13 @@
-import { bareHsl, contrastRatio, formatColor, mixHex } from "../core/color";
+import {
+  bareHsl,
+  channels,
+  contrastRatio,
+  distance,
+  formatColor,
+  mixHex,
+  toHex,
+  type Rgba,
+} from "../core/color";
 import {
   themeFromScan,
   type Channel,
@@ -66,6 +75,8 @@ class Engine {
   /** The values we set, to tell our own style writes from the site's. */
   private applied = new WeakMap<Element, Map<string, string>>();
   private rootSaved = new Map<string, Saved>();
+  private savedAttrs = new Map<Element, Map<string, string | null>>();
+  private origTransfers = new WeakMap<Element, { hex: string; k: number }>();
   private observer: MutationObserver | null = null;
   private remap: Remap | null = null;
   /** Colors that already come from rewritten tokens; recoloring them again would double-shift. */
@@ -75,6 +86,13 @@ class Engine {
   private scheduled = false;
   private calm: CSSStyleSheet | null = null;
   private canvas: string | null = null;
+
+  private isTokenColor(hex: string) {
+    if (this.tokenColors.has(hex)) return true;
+    for (const tokenHex of this.tokenColors)
+      if (distance(hex, tokenHex) <= 6) return true;
+    return false;
+  }
 
   private canvasColor() {
     for (const el of [document.documentElement, document.body]) {
@@ -99,19 +117,35 @@ class Engine {
     }
     const scan = this.scan!;
     const remap = (this.remap = planRemap(scan, theme, appearance));
+    // Capture the original canvas color before rewriting any :root custom properties.
+    this.canvas ??= this.canvasColor();
     // Never touch color-scheme: it re-resolves the site's own light-dark() colors
     // underneath us. Scrollbars are themed directly instead.
     const formats = this.sample.tokenFormats ?? {};
+    // Restore any custom properties overridden by a previous theme that aren't in the new one.
+    const nextTokenNames = new Set([
+      ...Object.keys(remap.tokens),
+      ...Object.keys(remap.customTokens),
+    ]);
+    for (const prop of [...this.rootSaved.keys()]) {
+      if (prop.startsWith("--") && !nextTokenNames.has(prop))
+        this.restoreRoot(prop);
+    }
     this.tokenColors.clear();
     for (const [name, value] of Object.entries(remap.tokens)) {
       this.setRoot(name, formats[name] === "bare-hsl" ? bareHsl(value) : value);
       this.tokenColors.add(value);
     }
-    const tier = scan.tokens.some((t) => t.role === "background")
-      ? "tokens"
-      : "computed";
+    for (const [name, { value, hex }] of Object.entries(remap.customTokens)) {
+      this.setRoot(name, value);
+      this.tokenColors.add(hex);
+    }
+    const tier =
+      scan.tokens.some((t) => t.role === "background") ||
+      Object.keys(remap.customTokens).length >= 4
+        ? "tokens"
+        : "computed";
     // Recolor the canvas itself: html's background, else body's, else the browser's white.
-    this.canvas ??= this.canvasColor();
     this.setRoot("background-color", remap.color(this.canvas, "bg"));
     const track = remap.color(this.canvas, "bg");
     const text = scan.anchors.find((x) => x.role === "foreground")?.color;
@@ -120,11 +154,18 @@ class Engine {
         "scrollbar-color",
         `${mixHex(remap.color(text, "text"), track, 0.55)} ${track}`,
       );
+    // Recolor SVG filters & gradient stops first so backdrop-filter buttons update on frame 1.
+    for (const el of document.querySelectorAll(
+      "svg stop, svg feFlood, svg feDropShadow, svg feComponentTransfer",
+    )) {
+      if (el instanceof SVGElement)
+        this.recolorSvgFilterOrStop(el, getComputedStyle(el));
+    }
     // <html> too: sites often set their text color there. Its background is the canvas, above.
     this.queue.add(document.documentElement);
     for (const el of allElements(document.body ?? document.documentElement))
       this.queue.add(el);
-    this.flush();
+    this.flush(40);
     if (!this.observer) {
       this.observer = new MutationObserver((records) => {
         for (const record of records) {
@@ -186,17 +227,29 @@ class Engine {
     root.setProperty(prop, value, "important");
   }
 
+  private restoreRoot(prop: string) {
+    const saved = this.rootSaved.get(prop);
+    if (!saved) return;
+    const root = document.documentElement.style;
+    if (saved.value) root.setProperty(prop, saved.value, saved.priority);
+    else root.removeProperty(prop);
+    this.rootSaved.delete(prop);
+  }
+
   private schedule() {
     if (this.scheduled) return;
     this.scheduled = true;
-    requestAnimationFrame(() => {
+    const run = () => {
       this.scheduled = false;
       this.flush();
-    });
+    };
+    // Background tabs throttle rAF; finish promptly with setTimeout when hidden.
+    if (document.hidden) setTimeout(run, 0);
+    else requestAnimationFrame(run);
   }
 
   /** Recolor queued elements in slices so large pages stay responsive. */
-  private flush() {
+  private flush(budgetMs = 16) {
     if (this.touched.size > 20_000)
       for (const ref of this.touched)
         if (!ref.deref()) this.touched.delete(ref);
@@ -204,7 +257,7 @@ class Engine {
     for (const el of this.queue) {
       this.queue.delete(el);
       this.recolor(el);
-      if (performance.now() - started > 12) return this.schedule();
+      if (performance.now() - started > budgetMs) return this.schedule();
     }
   }
 
@@ -225,8 +278,10 @@ class Engine {
     return getComputedStyle(el).color;
   }
 
-  /** The opaque background behind an element, now (themed) or as the site had it. */
+  /** The effective background behind an element, compositing translucent layers bottom-to-top. */
   private backdrop(el: Element, themed: boolean) {
+    const layers: Rgba[] = [];
+    let base: string | null = null;
     for (let node: Element | null = el; node; node = node.parentElement) {
       const style = getComputedStyle(node);
       const c = toRgba(
@@ -234,12 +289,124 @@ class Engine {
           ? style.backgroundColor
           : this.original(node, style, "background-color"),
       );
-      if (c && c.alpha >= 0.9) return c.hex;
+      if (!c || c.alpha === 0) continue;
+      if (c.alpha >= 0.98) {
+        base = c.hex;
+        break;
+      }
+      layers.push(c);
     }
-    const page =
-      this.scan?.anchors.find((a) => a.role === "background")?.color ??
-      "#ffffff";
-    return themed && this.remap ? this.remap.color(page, "bg") : page;
+    if (!base) {
+      const page =
+        this.scan?.anchors.find((a) => a.role === "background")?.color ??
+        "#ffffff";
+      base = themed && this.remap ? this.remap.color(page, "bg") : page;
+    }
+    let out = base;
+    for (let i = layers.length - 1; i >= 0; i--)
+      out = mixHex(out, layers[i].hex, layers[i].alpha);
+    return out;
+  }
+
+  private setAttr(el: Element, name: string, value: string) {
+    let attrs = this.savedAttrs.get(el);
+    if (!attrs) this.savedAttrs.set(el, (attrs = new Map()));
+    if (!attrs.has(name)) attrs.set(name, el.getAttribute(name));
+    el.setAttribute(name, value);
+  }
+
+  private restoreAttr(el: Element, name: string) {
+    const attrs = this.savedAttrs.get(el);
+    if (!attrs || !attrs.has(name)) return;
+    const prev = attrs.get(name)!;
+    if (prev === null) el.removeAttribute(name);
+    else el.setAttribute(name, prev);
+    attrs.delete(name);
+    if (!attrs.size) this.savedAttrs.delete(el);
+  }
+
+  /** Force Chromium to repaint elements referencing an SVG <filter> via url(#id). */
+  private invalidateFilter(el: Element) {
+    const filter = el.closest("filter");
+    if (!filter) return;
+    const prev = filter.getAttribute("primitiveUnits");
+    filter.setAttribute(
+      "primitiveUnits",
+      prev === "objectBoundingBox" ? "userSpaceOnUse" : "objectBoundingBox",
+    );
+    if (prev === null) filter.removeAttribute("primitiveUnits");
+    else filter.setAttribute("primitiveUnits", prev);
+  }
+
+  /** Recolor SVG gradient stops, filter floods, and linear RGB tint transfers. */
+  private recolorSvgFilterOrStop(el: SVGElement, style: CSSStyleDeclaration) {
+    const remap = this.remap;
+    if (!remap) return;
+    const tag = el.tagName.toLowerCase();
+    if (tag === "stop") {
+      const own = this.originals.get(el);
+      const value = this.original(el, style, "stop-color");
+      const c = value ? toRgba(value) : null;
+      if (c && c.alpha > 0 && (own?.has("stop-color") || !this.isTokenColor(c.hex))) {
+        const next = remap.color(c.hex, "bg");
+        if (next === c.hex) this.restoreProp(el, "stop-color");
+        else this.setProp(el, "stop-color", value, formatColor({ hex: next, alpha: c.alpha }));
+      }
+      return;
+    }
+    if (tag === "feflood" || tag === "fedropshadow") {
+      const own = this.originals.get(el);
+      const value = this.original(el, style, "flood-color");
+      const c = value ? toRgba(value) : null;
+      if (c && c.alpha > 0 && (own?.has("flood-color") || !this.isTokenColor(c.hex))) {
+        const next = remap.color(c.hex, "bg");
+        if (next === c.hex) this.restoreProp(el, "flood-color");
+        else this.setProp(el, "flood-color", value, formatColor({ hex: next, alpha: c.alpha }));
+        this.invalidateFilter(el);
+      }
+      return;
+    }
+    if (tag === "fecomponenttransfer") {
+      const funcs = ["feFuncR", "feFuncG", "feFuncB"].map((name) =>
+        [...el.children].find((c) => c.tagName.toLowerCase() === name.toLowerCase()),
+      );
+      if (funcs.some((f) => !f || f.getAttribute("type") !== "linear")) return;
+      const [fr, fg, fb] = funcs as Element[];
+      let orig = this.origTransfers.get(el);
+      if (!orig) {
+        const nums = [fr, fg, fb].map((f) => ({
+          s: parseFloat(f.getAttribute("slope") ?? "1"),
+          i: parseFloat(f.getAttribute("intercept") ?? "0"),
+        }));
+        if (nums.some((n) => !Number.isFinite(n.s) || !Number.isFinite(n.i) || n.s < 0 || n.i < 0))
+          return;
+        const sums = nums.map((n) => n.s + n.i);
+        const maxSum = Math.max(...sums);
+        if (maxSum <= 0.02 || maxSum > 1.02) return;
+        const ks = nums
+          .map((n, idx) => (sums[idx] > 0.05 ? n.s / sums[idx] : null))
+          .filter((v): v is number => v !== null);
+        if (!ks.length || Math.max(...ks) - Math.min(...ks) > 0.03) return;
+        const k = ks.reduce((a, b) => a + b, 0) / ks.length;
+        orig = { hex: toHex(sums.map((v) => v * 255)), k };
+        this.origTransfers.set(el, orig);
+      }
+      const next = remap.color(orig.hex, "bg");
+      if (next === orig.hex) {
+        for (const f of [fr, fg, fb]) {
+          this.restoreAttr(f, "slope");
+          this.restoreAttr(f, "intercept");
+        }
+      } else {
+        const rgb = channels(next);
+        [fr, fg, fb].forEach((f, idx) => {
+          const sum = rgb[idx] / 255;
+          this.setAttr(f, "slope", String(sum * orig!.k));
+          this.setAttr(f, "intercept", String(sum * (1 - orig!.k)));
+        });
+      }
+      this.invalidateFilter(el);
+    }
   }
 
   private recolor(el: Element) {
@@ -251,10 +418,23 @@ class Engine {
     )
       return;
     const style = getComputedStyle(el);
+    if (el instanceof SVGElement) {
+      const svgTag = el.tagName.toLowerCase();
+      if (
+        svgTag === "stop" ||
+        svgTag === "feflood" ||
+        svgTag === "fedropshadow" ||
+        svgTag === "fecomponenttransfer"
+      ) {
+        this.recolorSvgFilterOrStop(el, style);
+        return;
+      }
+    }
     const own = this.originals.get(el);
     const parent =
       el.parentElement ?? (el.getRootNode() as ShadowRoot).host ?? null;
     const parentStyle = parent ? getComputedStyle(parent) : null;
+    const currentColor = style.getPropertyValue("color");
     const ownColor = this.original(el, style, "color");
     const props =
       el instanceof SVGElement ? [...colorProps, ...svgProps] : colorProps;
@@ -273,15 +453,27 @@ class Engine {
           (parent && this.originals.get(parent)?.has(prop)))
       )
         continue;
-      // Borders, outlines, and underlines that follow currentColor track the text color.
-      // Text fill and underlines that follow currentColor track the text color.
-      if (prop === "-webkit-text-fill-color" && value === ownColor) continue;
+      // SVG fill/stroke following currentColor already track the element's text color.
+      if (prop === "fill" || prop === "stroke") {
+        const attr = el.getAttribute(prop)?.trim().toLowerCase();
+        if (attr === "currentcolor") continue;
+        if (!own?.has(prop) && !attr && (value === ownColor || value === currentColor))
+          continue;
+      }
+      // Text fill, borders, outlines, and underlines that follow currentColor track the text color.
+      // Check both original and current computed color so switching themes never poisons them.
+      if (
+        prop === "-webkit-text-fill-color" &&
+        (value === ownColor || (!own?.has(prop) && value === currentColor))
+      )
+        continue;
       if (
         prop !== "color" &&
         prop !== "background-color" &&
         !inherited.has(prop)
       ) {
-        if (value === ownColor) continue;
+        if (value === ownColor || (!own?.has(prop) && value === currentColor))
+          continue;
         const side = prop.startsWith("border-")
           ? prop.replace("-color", "")
           : prop.startsWith("outline")
@@ -297,7 +489,7 @@ class Engine {
       const color = toRgba(value);
       if (!color || color.alpha === 0) continue;
       // Already themed through the site's own tokens.
-      if (!own?.has(prop) && this.tokenColors.has(color.hex)) continue;
+      if (!own?.has(prop) && this.isTokenColor(color.hex)) continue;
       const next = remap.color(color.hex, channel);
       changes.set(prop, {
         from: value,
@@ -318,6 +510,12 @@ class Engine {
       const next = image.replace(colorFunction, (match) => {
         const c = toRgba(match);
         if (!c) return match;
+        if (
+          !own?.has("background-image") &&
+          c.alpha > 0 &&
+          this.isTokenColor(c.hex)
+        )
+          return match;
         const hex = remap.color(c.hex, clipped ? "text" : "bg");
         if (hex === c.hex) return match;
         moved = true;
@@ -438,6 +636,15 @@ class Engine {
     }
     this.touched.clear();
     this.refs = new WeakMap();
+    for (const [el, attrs] of this.savedAttrs) {
+      for (const [name, prev] of attrs) {
+        if (prev === null) el.removeAttribute(name);
+        else el.setAttribute(name, prev);
+      }
+      this.invalidateFilter(el);
+    }
+    this.savedAttrs.clear();
+    this.origTransfers = new WeakMap();
     const root = document.documentElement.style;
     for (const [prop, s] of this.rootSaved) {
       if (s.value) root.setProperty(prop, s.value, s.priority);

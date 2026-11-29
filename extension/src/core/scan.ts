@@ -15,6 +15,11 @@ import { chroma, distance, lightness } from "./color";
 
 export type Swatch = { hex: string; weight: number };
 export type Channel = "bg" | "text" | "border";
+export type CustomToken = {
+  hex: string;
+  alpha: number;
+  format: "bare-hsl" | "color";
+};
 /** What the DOM collector reports. Pure data, so scanning is testable without a browser. */
 export type ScanSample = {
   url: string;
@@ -25,6 +30,8 @@ export type ScanSample = {
   tokens: Record<string, string>;
   /** How each token is written, so it can be written back the same way. */
   tokenFormats?: Record<string, "bare-hsl" | "color">;
+  /** All other color custom properties active on :root. */
+  customTokens?: Record<string, CustomToken>;
   backgrounds: { surface: Swatch[]; button: Swatch[]; input: Swatch[] };
   texts: { body: Swatch[]; link: Swatch[]; button: Swatch[] };
   borders: Swatch[];
@@ -42,11 +49,20 @@ export type TokenAnchor = {
   /** The role's defining value; aliases keep their offset from it. */
   base: string;
 };
+/** Any other :root color custom property discovered from the site's stylesheets. */
+export type CustomTokenAnchor = {
+  name: string;
+  color: string;
+  alpha: number;
+  channel: Channel;
+  format: "bare-hsl" | "color";
+};
 export type ScanResult = {
   theme: Theme;
   appearance: Appearance;
   anchors: Anchor[];
   tokens: TokenAnchor[];
+  customTokens: CustomTokenAnchor[];
 };
 
 /**
@@ -81,6 +97,30 @@ const tokenRoles: Record<string, string> = {
   "--ts-hover": "hover",
 };
 export const knownTokens = Object.keys(tokenRoles);
+
+/** Infer whether a site's custom CSS property represents text, a border, or a surface/fill. */
+export function tokenChannel(name: string): Channel {
+  const n = name.toLowerCase();
+  // Check explicit role suffixes first so e.g. --accent-text, --muted-bg, --btn-quiet-border win.
+  if (/(?:^|[-_])(fg|foreground|text|ink)$/.test(n)) return "text";
+  if (/(?:^|[-_])(border|line|edge|divider|stroke|ring|outline|separator)$/.test(n))
+    return "border";
+  if (/(?:^|[-_])(bg|background|surface|fill|panel|card|raised|band|hover|active)$/.test(n))
+    return "bg";
+  if (
+    /(?:^|[-_])(fg|foreground|ink|text|strong|muted|subtle|tint|heading|label|placeholder|icon|link|caption|copy|title|on)(?:$|[-_])/.test(
+      n,
+    )
+  )
+    return "text";
+  if (
+    /(?:^|[-_])(border|line|edge|divider|stroke|ring|outline|separator|rule)(?:$|[-_])/.test(
+      n,
+    )
+  )
+    return "border";
+  return "bg";
+}
 
 const heaviest = (
   swatches: Swatch[],
@@ -117,6 +157,7 @@ export function themeFromScan(sample: ScanSample): ScanResult {
   const roles: Record<string, string> = {};
   const anchors: Anchor[] = [];
   const tokens: TokenAnchor[] = [];
+  const customTokens: CustomTokenAnchor[] = [];
   const assign = (role: string, color: string, channel?: Channel) => {
     roles[role] = color;
     if (channel) anchors.push({ channel, role, color });
@@ -128,13 +169,44 @@ export function themeFromScan(sample: ScanSample): ScanResult {
   const fromTokens =
     tokenValues.some(([n]) => tokenRoles[n] === "background") &&
     tokenValues.some(([n]) => tokenRoles[n] === "foreground");
+  const hasPrimary = tokenValues.some(([n]) => n === "--primary");
+  const claimedTokens = new Set<string>();
   if (fromTokens) {
     // First token per role defines it; later aliases shift relative to it.
     for (const [name, color] of tokenValues) {
-      const role = tokenRoles[name];
+      // Outside shadcn (which pairs --primary with --accent as hover), a vivid --accent is the brand accent.
+      const role =
+        name === "--accent" && !hasPrimary && chroma(color) >= 0.15
+          ? "accent"
+          : tokenRoles[name];
       if (!roles[role]) roles[role] = color;
       tokens.push({ name, role, color, base: roles[role] });
+      claimedTokens.add(name);
     }
+  } else {
+    // Even when a site doesn't use shadcn's --background/--foreground pair, still
+    // carry over any matching :root variables (like --accent, --muted, --border)
+    // as custom tokens so pseudo-elements and hover rules recolor cleanly.
+    for (const [name, color] of tokenValues) {
+      customTokens.push({
+        name,
+        color,
+        alpha: 1,
+        channel: tokenChannel(name),
+        format: sample.tokenFormats?.[name] ?? "color",
+      });
+      claimedTokens.add(name);
+    }
+  }
+  for (const [name, entry] of Object.entries(sample.customTokens ?? {})) {
+    if (claimedTokens.has(name)) continue;
+    customTokens.push({
+      name,
+      color: entry.hex,
+      alpha: entry.alpha,
+      channel: tokenChannel(name),
+      format: entry.format,
+    });
   }
 
   const page = roles.background ?? sample.page;
@@ -156,6 +228,7 @@ export function themeFromScan(sample: ScanSample): ScanResult {
     )?.hex ??
     readableOn(page);
   const fgWeight = bodyText.find((s) => s.hex === fg)?.weight ?? 1;
+  const fgContrast = contrast(fg, page);
   assign("foreground", fg, "text");
 
   const muted =
@@ -167,6 +240,7 @@ export function themeFromScan(sample: ScanSample): ScanResult {
         chroma(s.hex) < 0.2 &&
         distance(s.hex, fg) > 24 &&
         contrast(s.hex, page) >= 2 &&
+        contrast(s.hex, page) < fgContrast &&
         s.weight >= fgWeight * 0.03,
     )?.hex;
   if (muted) assign("muted", muted, "text");
@@ -289,5 +363,5 @@ export function themeFromScan(sample: ScanSample): ScanResult {
     },
     parent: undefined,
   });
-  return { theme, appearance, anchors, tokens };
+  return { theme, appearance, anchors, tokens, customTokens };
 }

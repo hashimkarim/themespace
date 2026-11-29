@@ -3,7 +3,12 @@ import { test } from "node:test";
 import { presets, resolve, parseTheme } from "../../web/lib/theme";
 import { semanticVariables } from "../../web/lib/exporters";
 import { parseColor, formatColor } from "../src/core/color";
-import { themeFromScan, knownTokens, type ScanSample } from "../src/core/scan";
+import {
+  themeFromScan,
+  knownTokens,
+  tokenChannel,
+  type ScanSample,
+} from "../src/core/scan";
 import { planRemap } from "../src/core/remap";
 
 const lightSite: ScanSample = {
@@ -175,4 +180,90 @@ test("flipping the appearance keeps a tint's direction", () => {
   const chip = planRemap(scan, presets[0], "dark").color("#ddf4ff", "bg");
   const [r, , b] = [1, 3, 5].map((i) => parseInt(chip.slice(i, i + 2), 16));
   assert.ok(b > r, `got ${chip}`);
+});
+
+test("muted never picks higher-contrast heading text over body text", () => {
+  const darkSite: ScanSample = {
+    url: "https://dark.example.com/",
+    title: "Dark Site",
+    page: "#020f1b",
+    tokens: {},
+    backgrounds: {
+      surface: [{ hex: "#010b14", weight: 400_000 }],
+      button: [{ hex: "#9fc62d", weight: 10_000 }],
+      input: [],
+    },
+    texts: {
+      body: [
+        { hex: "#f3f4f5", weight: 50_000 },
+        { hex: "#ffffff", weight: 15_000 },
+        { hex: "#c3c6ca", weight: 8_000 },
+      ],
+      link: [{ hex: "#9fc62d", weight: 2_000 }],
+      button: [{ hex: "#020f1b", weight: 2_000 }],
+    },
+    borders: [{ hex: "#2b2f35", weight: 5_000 }],
+  };
+  const scan = themeFromScan(darkSite);
+  const c = resolve(scan.theme, "dark");
+  assert.equal(c.foreground, "#f3f4f5");
+  assert.equal(c.muted, "#c3c6ca");
+});
+
+test("custom :root tokens classify channels, remap accurately, and keep identity", () => {
+  assert.equal(tokenChannel("--base"), "bg");
+  assert.equal(tokenChannel("--raised"), "bg");
+  assert.equal(tokenChannel("--btn-primary-bg"), "bg");
+  assert.equal(tokenChannel("--btn-primary-fg"), "text");
+  assert.equal(tokenChannel("--on-accent"), "text");
+  assert.equal(tokenChannel("--accent-text"), "text");
+  assert.equal(tokenChannel("--muted"), "text");
+  assert.equal(tokenChannel("--muted-bg"), "bg");
+  assert.equal(tokenChannel("--line"), "border");
+  assert.equal(tokenChannel("--control-border"), "border");
+
+  const customSite: ScanSample = {
+    url: "https://custom.example.com/",
+    title: "Custom Tokens",
+    page: "#020f1b",
+    tokens: { "--accent": "#9fc62d", "--muted": "#c3c6ca" },
+    customTokens: {
+      "--base": { hex: "#020f1b", alpha: 1, format: "color" },
+      "--raised": { hex: "#010b14", alpha: 1, format: "color" },
+      "--ink": { hex: "#f3f4f5", alpha: 1, format: "color" },
+      "--on-accent": { hex: "#020f1b", alpha: 1, format: "color" },
+      "--line": { hex: "#2b2f35", alpha: 1, format: "color" },
+      "--control-border": { hex: "#2b2f35", alpha: 0.7, format: "color" },
+    },
+    backgrounds: {
+      surface: [{ hex: "#010b14", weight: 400_000 }],
+      button: [{ hex: "#9fc62d", weight: 10_000 }],
+      input: [],
+    },
+    texts: {
+      body: [
+        { hex: "#f3f4f5", weight: 50_000 },
+        { hex: "#c3c6ca", weight: 8_000 },
+      ],
+      link: [{ hex: "#9fc62d", weight: 2_000 }],
+      button: [{ hex: "#020f1b", weight: 2_000 }],
+    },
+    borders: [{ hex: "#2b2f35", weight: 5_000 }],
+  };
+  const scan = themeFromScan(customSite);
+  // Own theme leaves all custom tokens untouched (exact identity).
+  const own = planRemap(scan, scan.theme);
+  assert.deepEqual(own.customTokens, {});
+
+  // Another theme rewrites every custom token onto the new theme's roles.
+  const target = presets.find((p) => p.modes.light)!;
+  const light = planRemap(scan, target, "light");
+  const want = resolve(target, "light");
+  assert.equal(light.customTokens["--base"].hex, want.background);
+  assert.equal(light.customTokens["--raised"].hex, want.surface);
+  assert.equal(light.customTokens["--ink"].hex, want.foreground);
+  assert.equal(light.customTokens["--accent"].hex, want.accentFill);
+  assert.equal(light.customTokens["--on-accent"].hex, want.accentForeground);
+  assert.equal(light.customTokens["--line"].hex, want.border);
+  assert.ok(light.customTokens["--control-border"].value.includes("0.7"));
 });

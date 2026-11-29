@@ -1,5 +1,10 @@
-import { parseColor, type Rgba } from "../core/color";
-import { knownTokens, type ScanSample, type Swatch } from "../core/scan";
+import { parseColor, toHex, type Rgba } from "../core/color";
+import {
+  knownTokens,
+  type CustomToken,
+  type ScanSample,
+  type Swatch,
+} from "../core/scan";
 
 const skip = new Set([
   "SCRIPT",
@@ -21,11 +26,113 @@ export const isSkipped = (el: Element) => skip.has(el.tagName);
 
 let canvasContext: CanvasRenderingContext2D | null | undefined;
 const normalized = new Map<string, Rgba | null>();
-/** Normalize any CSS color (oklch, color(), lab) to sRGB hex through a 1px canvas. */
+
+function parseAlpha(raw?: string): number {
+  if (!raw) return 1;
+  const t = raw.trim();
+  if (t === "none") return 0;
+  const n = t.endsWith("%") ? parseFloat(t) / 100 : parseFloat(t);
+  return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 1;
+}
+
+function linearToSrgb255(c: number): number {
+  const v = Math.max(0, Math.min(1, c));
+  return (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055) * 255;
+}
+
+function oklabToSrgb(L: number, a: number, b: number, alpha: number): Rgba {
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.291485548 * b;
+  const l = l_ * l_ * l_;
+  const m = m_ * m_ * m_;
+  const s = s_ * s_ * s_;
+  const r = linearToSrgb255(
+    +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+  );
+  const g = linearToSrgb255(
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+  );
+  const bl = linearToSrgb255(
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  );
+  return { hex: toHex([r, g, bl]), alpha };
+}
+
+/** Exact sRGB conversion for modern CSS color spaces without premultiplied-alpha canvas loss. */
+function parseModernColor(value: string): Rgba | null {
+  const text = value.trim().toLowerCase();
+  const srgb = /^color\(\s*srgb\s+([^/)]+?)(?:\s*\/\s*([^)]+))?\)$/.exec(text);
+  if (srgb) {
+    const parts = srgb[1].trim().split(/\s+/);
+    if (parts.length !== 3) return null;
+    const rgb = parts.map((p) => {
+      if (p === "none") return 0;
+      const n = p.endsWith("%") ? parseFloat(p) / 100 : parseFloat(p);
+      return Number.isFinite(n) ? n * 255 : NaN;
+    });
+    if (rgb.some((n) => !Number.isFinite(n))) return null;
+    return { hex: toHex(rgb), alpha: parseAlpha(srgb[2]) };
+  }
+  const oklab = /^oklab\(\s*([^/)]+?)(?:\s*\/\s*([^)]+))?\)$/.exec(text);
+  if (oklab) {
+    const parts = oklab[1].trim().split(/\s+/);
+    if (parts.length !== 3) return null;
+    const num = (p: string, scale: number) =>
+      p === "none"
+        ? 0
+        : p.endsWith("%")
+          ? (parseFloat(p) / 100) * scale
+          : parseFloat(p);
+    const L = num(parts[0], 1);
+    const a = num(parts[1], 0.4);
+    const b = num(parts[2], 0.4);
+    if (!Number.isFinite(L) || !Number.isFinite(a) || !Number.isFinite(b))
+      return null;
+    return oklabToSrgb(L, a, b, parseAlpha(oklab[2]));
+  }
+  const oklch = /^oklch\(\s*([^/)]+?)(?:\s*\/\s*([^)]+))?\)$/.exec(text);
+  if (oklch) {
+    const parts = oklch[1].trim().split(/\s+/);
+    if (parts.length !== 3) return null;
+    const L =
+      parts[0] === "none"
+        ? 0
+        : parts[0].endsWith("%")
+          ? parseFloat(parts[0]) / 100
+          : parseFloat(parts[0]);
+    const C =
+      parts[1] === "none"
+        ? 0
+        : parts[1].endsWith("%")
+          ? (parseFloat(parts[1]) / 100) * 0.4
+          : parseFloat(parts[1]);
+    let H = 0;
+    if (parts[2] !== "none") {
+      if (parts[2].endsWith("rad")) H = parseFloat(parts[2]);
+      else if (parts[2].endsWith("turn"))
+        H = parseFloat(parts[2]) * Math.PI * 2;
+      else if (parts[2].endsWith("grad"))
+        H = (parseFloat(parts[2]) * Math.PI) / 200;
+      else H = (parseFloat(parts[2]) * Math.PI) / 180;
+    }
+    if (!Number.isFinite(L) || !Number.isFinite(C) || !Number.isFinite(H))
+      return null;
+    return oklabToSrgb(L, C * Math.cos(H), C * Math.sin(H), parseAlpha(oklch[2]));
+  }
+  return null;
+}
+
+/** Normalize any CSS color (oklab, oklch, color(), lab) to sRGB hex + alpha. */
 export function toRgba(value: string): Rgba | null {
   const direct = parseColor(value);
   if (direct) return direct;
   if (normalized.has(value)) return normalized.get(value)!;
+  const modern = parseModernColor(value);
+  if (modern) {
+    normalized.set(value, modern);
+    return modern;
+  }
   if (canvasContext === undefined) {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 1;
@@ -84,33 +191,86 @@ function backgroundAt(x: number, y: number): string | null {
   return document.elementFromPoint(x, y) ? "#ffffff" : null;
 }
 
-function resolveToken(
-  name: string,
-): { hex: string; format: "bare-hsl" | "color" } | null {
-  const raw = getComputedStyle(document.documentElement)
-    .getPropertyValue(name)
-    .trim();
-  if (!raw) return null;
-  const probe = document.createElement("span");
-  probe.style.display = "none";
-  document.documentElement.appendChild(probe);
-  try {
-    // shadcn v3 stores bare HSL components ("222 47% 11%").
-    for (const [candidate, format] of [
-      [raw, "color"],
-      [`hsl(${raw})`, "bare-hsl"],
-    ] as const) {
-      probe.style.color = "";
-      probe.style.color = candidate;
-      if (probe.style.color) {
-        const c = toRgba(getComputedStyle(probe).color);
-        return c && c.alpha >= 0.9 ? { hex: c.hex, format } : null;
+const bareHslPattern =
+  /^\d+(?:\.\d+)?(?:deg|rad|grad|turn)?[\s,]+\d+(?:\.\d+)?%[\s,]+\d+(?:\.\d+)?%(?:\s*\/\s*[\d.]+%?)?$/i;
+
+function matchesRootSelector(selectorText: string): boolean {
+  for (const part of selectorText.split(",")) {
+    const sel = part.trim();
+    if (!sel || sel.includes("::")) continue;
+    try {
+      if (document.documentElement.matches(sel)) return true;
+    } catch {
+      /* ignore unsupported pseudo-selectors like :host */
+    }
+  }
+  return false;
+}
+
+/** Collect every active CSS custom property name declared on rules matching :root / <html>. */
+function collectRootCustomPropNames(): Set<string> {
+  const names = new Set<string>();
+  const walk = (rules: CSSRuleList) => {
+    for (let i = 0; i < rules.length; i++) {
+      const rule = rules[i];
+      if ("selectorText" in rule && "style" in rule) {
+        const styleRule = rule as CSSStyleRule;
+        if (matchesRootSelector(styleRule.selectorText)) {
+          const style = styleRule.style;
+          for (let j = 0; j < style.length; j++) {
+            const prop = style[j];
+            if (
+              prop.startsWith("--") &&
+              !prop.startsWith("--tw-") &&
+              !prop.startsWith("--lightningcss-")
+            )
+              names.add(prop);
+          }
+        }
+      } else if ("cssRules" in rule) {
+        const group = rule as CSSGroupingRule;
+        if (
+          "conditionText" in rule &&
+          rule.type === CSSRule.MEDIA_RULE &&
+          !matchMedia((rule as CSSMediaRule).conditionText).matches
+        )
+          continue;
+        try {
+          walk(group.cssRules);
+        } catch {
+          /* skip unreadable nested rules */
+        }
       }
     }
-    return null;
-  } finally {
-    probe.remove();
+  };
+  for (let i = 0; i < document.styleSheets.length; i++) {
+    try {
+      const rules = document.styleSheets[i].cssRules;
+      if (rules) walk(rules);
+    } catch {
+      /* cross-origin stylesheet */
+    }
   }
+  return names;
+}
+
+function resolveColorProp(
+  probe: HTMLSpanElement,
+  raw: string,
+): CustomToken | null {
+  if (!raw || raw.startsWith('"') || raw.startsWith("'")) return null;
+  const candidates: [string, "color" | "bare-hsl"][] = [[raw, "color"]];
+  // shadcn v3 stores bare HSL components ("222 47% 11%").
+  if (bareHslPattern.test(raw)) candidates.push([`hsl(${raw})`, "bare-hsl"]);
+  for (const [candidate, format] of candidates) {
+    probe.style.color = "";
+    probe.style.color = candidate;
+    if (probe.style.color) {
+      const c = toRgba(getComputedStyle(probe).color);
+      return c && c.alpha > 0 ? { hex: c.hex, alpha: c.alpha, format } : null;
+    }
+  }
+  return null;
 }
 
 /** Read the page's colors, weighted by how much of the page each one covers. */
@@ -192,12 +352,31 @@ export function collect(limit = 8000): ScanSample {
 
   const tokens: Record<string, string> = {};
   const tokenFormats: Record<string, "bare-hsl" | "color"> = {};
-  for (const name of knownTokens) {
-    const value = resolveToken(name);
-    if (value) {
-      tokens[name] = value.hex;
-      tokenFormats[name] = value.format;
+  const customTokens: Record<string, CustomToken> = {};
+  const knownSet = new Set(knownTokens);
+  const rootStyle = getComputedStyle(document.documentElement);
+  const probe = document.createElement("span");
+  probe.style.display = "none";
+  document.documentElement.appendChild(probe);
+  try {
+    for (const name of knownTokens) {
+      const raw = rootStyle.getPropertyValue(name).trim();
+      const value = resolveColorProp(probe, raw);
+      if (value && value.alpha >= 0.9) {
+        tokens[name] = value.hex;
+        tokenFormats[name] = value.format;
+      } else if (value) {
+        customTokens[name] = value;
+      }
     }
+    for (const name of collectRootCustomPropNames()) {
+      if (knownSet.has(name)) continue;
+      const raw = rootStyle.getPropertyValue(name).trim();
+      const value = resolveColorProp(probe, raw);
+      if (value) customTokens[name] = value;
+    }
+  } finally {
+    probe.remove();
   }
   const family = getComputedStyle(document.body ?? document.documentElement)
     .fontFamily.split(",")[0]
@@ -210,6 +389,7 @@ export function collect(limit = 8000): ScanSample {
     page: pageColor,
     tokens,
     tokenFormats,
+    customTokens,
     backgrounds: {
       surface: swatches(surface),
       button: swatches(button),

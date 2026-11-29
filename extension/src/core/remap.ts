@@ -1,7 +1,9 @@
 import { resolve, type Appearance, type Theme } from "../../../web/lib/theme";
 import {
+  bareHsl,
   channels,
   distance,
+  formatColor,
   invertLightness,
   lightness,
   mixHex,
@@ -13,8 +15,10 @@ export type Remap = {
   appearance: Appearance;
   /** New color for a site color used as a background, text, or border. */
   color: (hex: string, channel: Channel) => string;
-  /** New values for the site's own design tokens. */
+  /** New values for the site's own known design tokens (hex). */
   tokens: Record<string, string>;
+  /** New values for any other discovered :root CSS color custom properties (formatted CSS value + hex). */
+  customTokens: Record<string, { value: string; hex: string }>;
 };
 
 /** Pick the appearance to show: the requested one if the theme has it. */
@@ -88,7 +92,18 @@ export function planRemap(
   const tokens = Object.fromEntries(
     scan.tokens.map((t) => [t.name, shift(t.role, t.color, t.base)]),
   );
-  return { appearance, color, tokens };
+  const customTokens: Record<string, { value: string; hex: string }> = {};
+  for (const t of scan.customTokens ?? []) {
+    const next = color(t.color, t.channel);
+    // Leave unchanged custom properties untouched so applying a site's own scan is exact.
+    if (next === t.color) continue;
+    const value =
+      t.format === "bare-hsl" && t.alpha >= 1
+        ? bareHsl(next)
+        : formatColor({ hex: next, alpha: t.alpha });
+    customTokens[t.name] = { value, hex: next };
+  }
+  return { appearance, color, tokens, customTokens };
 }
 
 /**

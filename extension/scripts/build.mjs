@@ -1,6 +1,7 @@
 // Builds unpacked extensions for Chromium (dist/chrome) and Firefox (dist/firefox).
 // Pass --pack [dir] to also write zip archives (themespace-companion-{chrome,firefox}.zip).
 import { build, context } from "esbuild";
+import { watch as fsWatch } from "node:fs";
 import {
   cp,
   mkdir,
@@ -46,7 +47,7 @@ const sites = [
 
 const manifest = (browser) => ({
   manifest_version: 3,
-  name: "ThemeSpace Companion",
+  name: dev ? "ThemeSpace Companion (Dev)" : "ThemeSpace Companion",
   version: pkg.version,
   homepage_url: "https://themespace.app",
   description:
@@ -114,13 +115,25 @@ const options = {
   logLevel: "info",
 };
 
+async function stampDevBuild(outdir) {
+  if (!dev) return;
+  await writeFile(
+    join(outdir, "dev-build.json"),
+    JSON.stringify({ id: Date.now() }),
+  );
+}
+
+async function copyStatic(outdir) {
+  await cp(join(root, "static"), outdir, { recursive: true });
+  await cp(join(root, "src/popup/popup.html"), join(outdir, "popup.html"));
+  await cp(join(root, "src/popup/popup.css"), join(outdir, "popup.css"));
+}
+
 async function assemble(browser) {
   const out = join(root, "dist", browser);
   await rm(out, { recursive: true, force: true });
   await mkdir(out, { recursive: true });
-  await cp(join(root, "static"), out, { recursive: true });
-  await cp(join(root, "src/popup/popup.html"), join(out, "popup.html"));
-  await cp(join(root, "src/popup/popup.css"), join(out, "popup.css"));
+  await copyStatic(out);
   await writeFile(
     join(out, "manifest.json"),
     JSON.stringify(manifest(browser), null, 2),
@@ -245,11 +258,25 @@ async function writeSourceZip(destFile) {
   await writeZipEntries(entries, destFile);
 }
 
+const outdirs = [];
 for (const browser of ["chrome", "firefox"]) {
   const outdir = await assemble(browser);
-  if (watch) await (await context({ ...options, outdir })).watch();
+  outdirs.push(outdir);
+  const plugins = dev
+    ? [
+        {
+          name: "dev-reload-stamp",
+          setup(b) {
+            b.onEnd(async (res) => {
+              if (!res.errors.length) await stampDevBuild(outdir);
+            });
+          },
+        },
+      ]
+    : [];
+  if (watch) await (await context({ ...options, outdir, plugins })).watch();
   else {
-    await build({ ...options, outdir });
+    await build({ ...options, outdir, plugins });
     if (packDir) {
       await writeZip(
         outdir,
@@ -257,6 +284,30 @@ for (const browser of ["chrome", "firefox"]) {
       );
     }
   }
+}
+if (watch) {
+  // Also re-copy popup HTML/CSS and static assets and trigger dev auto-reload.
+  let timer = null;
+  const syncAssets = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      for (const outdir of outdirs) {
+        await copyStatic(outdir);
+        await stampDevBuild(outdir);
+      }
+      console.log("[watch] Updated static/popup assets");
+    }, 80);
+  };
+  for (const target of [
+    join(root, "src/popup/popup.html"),
+    join(root, "src/popup/popup.css"),
+    join(root, "static"),
+  ]) {
+    fsWatch(target, { recursive: target.endsWith("static") }, syncAssets);
+  }
+  console.log(
+    "[watch] Watching extension/src & static — Chrome unpacked dist/chrome will auto-reload on edits.",
+  );
 }
 if (!watch && sourceZip) {
   await writeSourceZip(sourceZip);

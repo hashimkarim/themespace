@@ -58,6 +58,7 @@ Scans stay on your device until you choose to open them in ThemeSpace.
 npm ci
 npm run build        # release builds: dist/chrome and dist/firefox
 npm run build:dev    # also syncs with local ThemeSpace servers and enables test hooks
+npm run watch        # dev build + watch src/static and auto-reload unpacked Chrome extension
 npm test             # scan/apply core
 npm run e2e          # real Chromium with the extension loaded (needs Chromium)
 npm run e2e:studio -- http://localhost:5173   # against a running ThemeSpace dev server

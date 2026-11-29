@@ -13,6 +13,8 @@ import type {
 } from "./shared/messages";
 import { sitePattern } from "./shared/messages";
 
+declare const __DEV__: boolean;
+
 const DEFAULT_SERVER = "https://themespace.app";
 const ENGINE = "engine.js";
 const PINNED_SCRIPT = "themespace-pinned";
@@ -636,3 +638,48 @@ chrome.commands?.onCommand.addListener(async (command) => {
   else if (command === "pick-site")
     await pickupTab(tab.id, tab.url).catch(() => {});
 });
+
+// Dev-only auto-reload: when `npm run watch` or `npm run build:dev` updates dist/chrome,
+// automatically reload the unpacked extension without manual clicks in chrome://extensions.
+if (__DEV__) {
+  const DEV_BUILD_KEY = "__devBuildId";
+  let activeBuildId: number | null = null;
+  const checkDevBuild = async () => {
+    try {
+      const res = await fetch(chrome.runtime.getURL("dev-build.json"), {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { id?: number };
+      if (typeof data.id !== "number") return;
+      if (activeBuildId === null) {
+        const stored = (
+          (await chrome.storage.session?.get(DEV_BUILD_KEY).catch(() => ({}))) as
+            | Record<string, unknown>
+            | undefined
+        )?.[DEV_BUILD_KEY];
+        if (typeof stored === "number" && stored !== data.id) {
+          await chrome.storage.session
+            ?.set({ [DEV_BUILD_KEY]: data.id })
+            .catch(() => {});
+          chrome.runtime.reload();
+          return;
+        }
+        activeBuildId = data.id;
+        await chrome.storage.session
+          ?.set({ [DEV_BUILD_KEY]: data.id })
+          .catch(() => {});
+      } else if (data.id !== activeBuildId) {
+        activeBuildId = data.id;
+        await chrome.storage.session
+          ?.set({ [DEV_BUILD_KEY]: data.id })
+          .catch(() => {});
+        chrome.runtime.reload();
+      }
+    } catch {
+      /* ignore while build is mid-write */
+    }
+  };
+  void checkDevBuild();
+  setInterval(() => void checkDevBuild(), 1500);
+}

@@ -202,7 +202,7 @@ class Engine {
       const c = toRgba(getComputedStyle(el).backgroundColor);
       if (c && c.alpha >= 0.9) return c.hex;
     }
-    return "#ffffff";
+    return this.sample?.page ?? "#ffffff";
   }
 
   /** The site's own colors, read before any theme touches them. */

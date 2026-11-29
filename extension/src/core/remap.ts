@@ -112,9 +112,15 @@ export function planRemap(
   const tokens = Object.fromEntries(
     scan.tokens.map((t) => [t.name, shift(t.role, t.color, t.base)]),
   );
+  const onAccentToken =
+    /(?:^|[-_])(?:on[-_](?:accent|primary|brand)|(?:accent|primary)[-_](?:fg|foreground|text|ink)|btn[-_]primary[-_](?:fg|foreground|text))$/i;
+  const accentFgAnchor = scan.theme.modes[scan.appearance]?.overrides?.accentForeground;
   const customTokens: Record<string, { value: string; hex: string }> = {};
   for (const t of scan.customTokens ?? []) {
-    const next = color(t.color, t.channel);
+    const next =
+      onAccentToken.test(t.name) && accentFgAnchor && target.accentForeground
+        ? shift("accentForeground", t.color, accentFgAnchor)
+        : color(t.color, t.channel);
     // Leave unchanged custom properties untouched so applying a site's own scan is exact.
     if (next === t.color) continue;
     const value =

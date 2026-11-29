@@ -23,6 +23,7 @@ export type SiteThemeMechanism =
       target: "html" | "body";
       darkClass: string;
       lightClass: string | null;
+      systemClass?: string | null;
       unsetFollowsMedia: boolean;
       defaultAppearance: Appearance;
     };

@@ -115,18 +115,32 @@ export function tokenChannel(name: string): Channel {
     return "border";
   if (/(?:^|[-_])(bg|background|surface|fill|panel|card|raised|band|hover|active)$/.test(n))
     return "bg";
+  // Check explicit bg/border/fg prefixes/segments before secondary qualifiers like "subtle"/"muted"
+  // (e.g. Wikipedia --background-color-neutral-subtle, GitHub --fgColor-default / --bgColor-muted).
+  if (/(?:^|[-_])(bg|bgcolor|background)(?:$|[-_])/.test(n)) return "bg";
   if (
-    /(?:^|[-_])(fg|foreground|ink|text|strong|muted|subtle|tint|heading|label|placeholder|icon|link|caption|copy|title|on)(?:$|[-_])/.test(
+    /(?:^|[-_])(border|bordercolor|line|edge|divider|stroke|ring|outline|separator|rule)(?:$|[-_])/.test(
+      n,
+    )
+  )
+    return "border";
+  if (/(?:^|[-_])(fg|fgcolor|foreground|ink|text|textcolor)(?:$|[-_])/.test(n))
+    return "text";
+  // Tokens like Wikipedia --color-base or Bootstrap --bs-body-color represent text colors
+  // (background-color and border-color were already matched above).
+  if (
+    (/^--color(?:[-_]|$)/.test(n) || /[-_]color$/.test(n)) &&
+    !/(?:^|[-_])(surface|fill|panel|card|raised|shadow|accent|primary|brand)(?:$|[-_])/.test(
       n,
     )
   )
     return "text";
   if (
-    /(?:^|[-_])(border|line|edge|divider|stroke|ring|outline|separator|rule)(?:$|[-_])/.test(
+    /(?:^|[-_])(strong|muted|subtle|tint|heading|label|placeholder|icon|link|caption|copy|title|on)(?:$|[-_])/.test(
       n,
     )
   )
-    return "border";
+    return "text";
   return "bg";
 }
 
@@ -302,7 +316,14 @@ export function themeFromScan(sample: ScanSample): ScanResult {
       ? heaviest(sample.texts.button, (s) => contrast(s.hex, fillColor) >= 3)
           ?.hex
       : undefined);
-  if (fillText) assign("accentForeground", fillText, "text");
+  if (fillText) {
+    // Only add accentForeground to the general text anchor pool when it sits on the
+    // opposite lightness side from body text (e.g. white button text on a light site,
+    // or dark button text on a dark site). Otherwise white button text on a dark site
+    // would hijack white headings and body text onto a dark accentForeground.
+    const oppositeSide = (lightness(fillText) >= 0.5) !== (lightness(fg) >= 0.5);
+    assign("accentForeground", fillText, oppositeSide ? "text" : undefined);
+  }
 
   const border = roles.border ?? heaviest(sample.borders)?.hex;
   if (border) assign("border", border, "border");

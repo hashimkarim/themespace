@@ -13,8 +13,10 @@ export type SavedSiteTheme =
       target: "html" | "body";
       darkClass: string;
       lightClass: string | null;
+      systemClass: string | null;
       hadDark: boolean;
       hadLight: boolean;
+      hadSystem: boolean;
     };
 
 const KNOWN_THEME_ATTRS = [
@@ -26,11 +28,16 @@ const KNOWN_THEME_ATTRS = [
   "data-appearance",
 ];
 
-const CLASS_PAIRS: [string, string][] = [
-  ["dark", "light"],
-  ["theme-dark", "theme-light"],
-  ["dark-mode", "light-mode"],
-  ["dark-theme", "light-theme"],
+const CLASS_PAIRS: [string, string, string | null][] = [
+  ["dark", "light", "system"],
+  ["theme-dark", "theme-light", "theme-system"],
+  ["dark-mode", "light-mode", null],
+  ["dark-theme", "light-theme", null],
+  [
+    "skin-theme-clientpref-night",
+    "skin-theme-clientpref-day",
+    "skin-theme-clientpref-os",
+  ],
 ];
 
 const ATTR_PATTERN =
@@ -54,11 +61,13 @@ export function detectSiteTheme(
     light: boolean;
     htmlHits: number;
     bodyHits: number;
+    rootScopedHits: number;
   };
   const attrs = new Map<string, AttrHits>();
   type ClassHits = {
     dark: boolean;
     light: boolean;
+    system: boolean;
     htmlHits: number;
     bodyHits: number;
     descendantDarkHits: number;
@@ -68,6 +77,7 @@ export function detectSiteTheme(
     classes.set(darkCls, {
       dark: false,
       light: false,
+      system: false,
       htmlHits: 0,
       bodyHits: 0,
       descendantDarkHits: 0,
@@ -76,7 +86,10 @@ export function detectSiteTheme(
 
   let hasPrefersColorSchemeMedia = false;
 
-  const inspectSelector = (selectorText: string, inColorSchemeMedia: boolean) => {
+  const inspectSelector = (
+    selectorText: string,
+    inColorSchemeMedia: boolean,
+  ) => {
     for (const rawPart of selectorText.split(",")) {
       const sel = rawPart.trim();
       if (!sel) continue;
@@ -99,32 +112,48 @@ export function detectSiteTheme(
         const attr = match[1].toLowerCase();
         const mode = match[2].toLowerCase();
         if (!attr.startsWith("data-") && attr !== "theme") continue;
-        // Skip attributes scoped strictly to non-root elements (e.g. button[data-theme="dark"]).
+        // Skip attributes scoped to non-root elements (e.g. button[data-theme="dark"]).
         const before = sel.slice(0, match.index);
-        const prefixToken = before.match(/([a-zA-Z0-9_-]+)$/)?.[1]?.toLowerCase();
-        if (prefixToken && prefixToken !== "html" && prefixToken !== "root" && prefixToken !== "body") {
-          continue;
-        }
+        const prefixToken = before
+          .match(/([a-zA-Z0-9_-]+)$/)?.[1]
+          ?.toLowerCase();
+        const explicitRoot =
+          prefixToken === "html" ||
+          prefixToken === "root" ||
+          prefixToken === "body";
+        if (prefixToken && !explicitRoot) continue;
+        // Unknown attributes (like library toast widgets e.g. [data-sonner-theme="dark"])
+        // must be explicitly scoped to html, :root, or body to count as a site theme.
+        const isKnown = KNOWN_THEME_ATTRS.includes(attr);
+        if (!isKnown && !explicitRoot) continue;
+
         let hit = attrs.get(attr);
         if (!hit) {
-          hit = { dark: false, light: false, htmlHits: 0, bodyHits: 0 };
+          hit = {
+            dark: false,
+            light: false,
+            htmlHits: 0,
+            bodyHits: 0,
+            rootScopedHits: 0,
+          };
           attrs.set(attr, hit);
         }
         if (mode === "dark") hit.dark = true;
         else hit.light = true;
+        if (explicitRoot) hit.rootScopedHits++;
         if (targetsBodyOnly) hit.bodyHits++;
         else hit.htmlHits++;
       }
 
-      // Class-based theme selectors, e.g. html.dark, :root.dark, .dark .card
-      for (const [darkCls, lightCls] of CLASS_PAIRS) {
+      // Class-based theme selectors, e.g. html.dark, :root.dark, :where(.dark, .dark *), .dark .card
+      for (const [darkCls, lightCls, sysCls] of CLASS_PAIRS) {
         const hit = classes.get(darkCls)!;
         const rootDarkRe = new RegExp(
-          `(?:^|[\\s>+~])(?:html|:root|body)\\.${darkCls}(?=[\\s.:#\\[>+~]|$)`,
+          `(?:^|[\\s>+~(])(?:html|:root|body)\\.${darkCls}(?=[\\s,.:#\\[>+~)]|$)`,
           "i",
         );
         const rootLightRe = new RegExp(
-          `(?:^|[\\s>+~])(?:html|:root|body)\\.${lightCls}(?=[\\s.:#\\[>+~]|$)`,
+          `(?:^|[\\s>+~(])(?:html|:root|body)\\.${lightCls}(?=[\\s,.:#\\[>+~)]|$)`,
           "i",
         );
         if (rootDarkRe.test(sel)) {
@@ -133,7 +162,7 @@ export function detectSiteTheme(
           else hit.htmlHits++;
         } else if (
           new RegExp(
-            `^(?::is\\(|:where\\()?\\.${darkCls}(?:\\))?[\\s>+~]`,
+            `(?:^|[\\s>+~(])\\.${darkCls}(?=[\\s,>+~)]|$)`,
             "i",
           ).test(sel)
         ) {
@@ -143,6 +172,16 @@ export function detectSiteTheme(
           hit.light = true;
           if (targetsBodyOnly) hit.bodyHits++;
           else hit.htmlHits++;
+        }
+        if (
+          sysCls &&
+          new RegExp(
+            `(?:^|[\\s>+~(])(?:html|:root|body)?\\.${sysCls}(?=[\\s,.:#\\[>+~)]|$)`,
+            "i",
+          ).test(sel)
+        ) {
+          hit.system = true;
+          if (inColorSchemeMedia) hasPrefersColorSchemeMedia = true;
         }
       }
     }
@@ -181,101 +220,157 @@ export function detectSiteTheme(
   const html = document.documentElement;
   const body = document.body;
 
-  // 1. Prefer attribute-based mechanisms seen in stylesheets (both dark+light, or known attr).
-  let bestAttr: { attr: string; hit: AttrHits; score: number } | null = null;
+  // Score best attribute candidate.
+  let bestAttr: { mech: SiteThemeMechanism; score: number } | null = null;
   for (const [attr, hit] of attrs) {
     const isKnown = KNOWN_THEME_ATTRS.includes(attr);
     const hasBoth = hit.dark && hit.light;
     if (!hasBoth && !isKnown) continue;
-    const onDom =
-      html.hasAttribute(attr) || Boolean(body?.hasAttribute(attr));
+    const onDom = html.hasAttribute(attr) || Boolean(body?.hasAttribute(attr));
     const score =
+      (onDom ? 20 : 0) +
       (hasBoth ? 10 : 0) +
-      (isKnown ? 5 : 0) +
-      (onDom ? 4 : 0) +
+      (isKnown ? 6 : 0) +
+      (hit.rootScopedHits > 0 ? 4 : 0) +
       Math.min(5, hit.htmlHits + hit.bodyHits);
-    if (!bestAttr || score > bestAttr.score) bestAttr = { attr, hit, score };
-  }
-
-  if (bestAttr) {
-    const { attr, hit } = bestAttr;
-    const target: "html" | "body" =
-      body?.hasAttribute(attr) && !html.hasAttribute(attr)
-        ? "body"
-        : hit.bodyHits > 0 && hit.htmlHits === 0
+    if (!bestAttr || score > bestAttr.score) {
+      const target: "html" | "body" =
+        body?.hasAttribute(attr) && !html.hasAttribute(attr)
           ? "body"
-          : "html";
-    const curVal = siteThemeElement(target)?.getAttribute(attr)?.toLowerCase();
-    const defaultAppearance: Appearance =
-      curVal === "dark" || curVal === "light"
-        ? !hit.dark && hit.light
-          ? "dark"
-          : hit.dark && !hit.light
-            ? "light"
-            : scannedAppearance
-        : scannedAppearance;
-    return {
-      kind: "attr",
-      target,
-      attr,
-      darkValue: "dark",
-      lightValue: "light",
-      unsetFollowsMedia: hasPrefersColorSchemeMedia,
-      defaultAppearance,
-    };
-  }
-
-  // Check if html or body already carries a known dark/light theme attribute (e.g. from cross-origin CSS).
-  for (const attr of KNOWN_THEME_ATTRS) {
-    for (const target of ["html", "body"] as const) {
-      const el = siteThemeElement(target);
-      const val = el?.getAttribute(attr)?.trim().toLowerCase();
-      if (val === "dark" || val === "light") {
-        return {
+          : hit.bodyHits > 0 && hit.htmlHits === 0
+            ? "body"
+            : "html";
+      const curVal = siteThemeElement(target)
+        ?.getAttribute(attr)
+        ?.toLowerCase();
+      const defaultAppearance: Appearance =
+        curVal === "dark" || curVal === "light"
+          ? !hit.dark && hit.light
+            ? "dark"
+            : hit.dark && !hit.light
+              ? "light"
+              : scannedAppearance
+          : scannedAppearance;
+      bestAttr = {
+        score,
+        mech: {
           kind: "attr",
           target,
           attr,
           darkValue: "dark",
           lightValue: "light",
           unsetFollowsMedia: hasPrefersColorSchemeMedia,
-          defaultAppearance: scannedAppearance,
-        };
-      }
+          defaultAppearance,
+        },
+      };
     }
   }
 
-  // 2. Class-based mechanisms (e.g. Tailwind html.dark, .theme-dark / .theme-light).
-  for (const [darkClass, lightClass] of CLASS_PAIRS) {
+  // Fallback for known dark/light attributes already on html/body (e.g. cross-origin CSS).
+  if (!bestAttr) {
+    for (const attr of KNOWN_THEME_ATTRS) {
+      for (const target of ["html", "body"] as const) {
+        const el = siteThemeElement(target);
+        const val = el?.getAttribute(attr)?.trim().toLowerCase();
+        if (
+          val === "dark" ||
+          val === "light" ||
+          val === "auto" ||
+          val === "system" ||
+          val === "light dark"
+        ) {
+          bestAttr = {
+            score: 24,
+            mech: {
+              kind: "attr",
+              target,
+              attr,
+              darkValue: "dark",
+              lightValue: "light",
+              unsetFollowsMedia:
+                hasPrefersColorSchemeMedia ||
+                val === "auto" ||
+                val === "system" ||
+                val === "light dark",
+              defaultAppearance: scannedAppearance,
+            },
+          };
+          break;
+        }
+      }
+      if (bestAttr) break;
+    }
+  }
+
+  // Score best class candidate (Tailwind .dark/.light/.system, Wikipedia skin-theme-clientpref-*, etc.).
+  let bestClass: { mech: SiteThemeMechanism; score: number } | null = null;
+  for (const [darkClass, lightClass, sysClass] of CLASS_PAIRS) {
     const hit = classes.get(darkClass)!;
     const htmlHasDark = html.classList.contains(darkClass);
     const htmlHasLight = html.classList.contains(lightClass);
+    const htmlHasSys = Boolean(sysClass && html.classList.contains(sysClass));
     const bodyHasDark = Boolean(body?.classList.contains(darkClass));
     const bodyHasLight = Boolean(body?.classList.contains(lightClass));
-    const domSignal = htmlHasDark || htmlHasLight || bodyHasDark || bodyHasLight;
+    const bodyHasSys = Boolean(sysClass && body?.classList.contains(sysClass));
+    const domSignal =
+      htmlHasDark ||
+      htmlHasLight ||
+      htmlHasSys ||
+      bodyHasDark ||
+      bodyHasLight ||
+      bodyHasSys;
     const cssSignal =
-      hit.dark ||
-      (hit.light && domSignal) ||
-      hit.descendantDarkHits >= 3;
+      hit.dark || (hit.light && domSignal) || hit.descendantDarkHits >= 3;
     if (!domSignal && !cssSignal) continue;
 
     const target: "html" | "body" =
-      (bodyHasDark || bodyHasLight) && !htmlHasDark && !htmlHasLight
+      (bodyHasDark || bodyHasLight || bodyHasSys) &&
+      !htmlHasDark &&
+      !htmlHasLight &&
+      !htmlHasSys
         ? "body"
         : hit.bodyHits > 0 && hit.htmlHits === 0 && hit.descendantDarkHits === 0
           ? "body"
           : "html";
-    const usesLightClass = hit.light || htmlHasLight || bodyHasLight;
-    return {
-      kind: "class",
-      target,
-      darkClass,
-      lightClass: usesLightClass ? lightClass : null,
-      unsetFollowsMedia: usesLightClass && hasPrefersColorSchemeMedia,
-      defaultAppearance: usesLightClass ? scannedAppearance : "light",
-    };
+    const hasSystem = Boolean(
+      sysClass && (htmlHasSys || bodyHasSys || hit.system),
+    );
+    const usesLightClass =
+      hit.light ||
+      htmlHasLight ||
+      bodyHasLight ||
+      hasSystem ||
+      (scannedAppearance === "dark" &&
+        !htmlHasDark &&
+        !bodyHasDark &&
+        hasPrefersColorSchemeMedia);
+    const score =
+      (domSignal ? 22 : 0) +
+      (hit.dark ? 8 : 0) +
+      (hit.light ? 4 : 0) +
+      (hasSystem ? 4 : 0) +
+      (hit.descendantDarkHits >= 3 ? 5 : 0);
+    if (!bestClass || score > bestClass.score) {
+      bestClass = {
+        score,
+        mech: {
+          kind: "class",
+          target,
+          darkClass,
+          lightClass: usesLightClass ? lightClass : null,
+          systemClass: hasSystem ? sysClass : null,
+          unsetFollowsMedia:
+            usesLightClass && (hasPrefersColorSchemeMedia || hasSystem),
+          defaultAppearance: usesLightClass ? scannedAppearance : "light",
+        },
+      };
+    }
   }
 
-  return null;
+  if (bestAttr && bestClass) {
+    return bestAttr.score >= bestClass.score ? bestAttr.mech : bestClass.mech;
+  }
+  return bestAttr?.mech ?? bestClass?.mech ?? null;
 }
 
 /** Read the website's currently active dark/light mode according to its detected mechanism. */
@@ -293,7 +388,15 @@ export function readSiteAppearance(mech: SiteThemeMechanism): Appearance {
   }
   if (el?.classList.contains(mech.darkClass)) return "dark";
   if (mech.lightClass && el?.classList.contains(mech.lightClass)) return "light";
-  if (!mech.lightClass) return "light";
+  if (
+    mech.systemClass &&
+    el?.classList.contains(mech.systemClass) &&
+    typeof matchMedia === "function"
+  ) {
+    if (matchMedia("(prefers-color-scheme: dark)").matches) return "dark";
+    if (matchMedia("(prefers-color-scheme: light)").matches) return "light";
+  }
+  if (!mech.lightClass && !mech.systemClass) return "light";
   if (mech.unsetFollowsMedia && typeof matchMedia === "function") {
     if (matchMedia("(prefers-color-scheme: dark)").matches) return "dark";
     if (matchMedia("(prefers-color-scheme: light)").matches) return "light";
@@ -317,9 +420,13 @@ export function captureSiteTheme(mech: SiteThemeMechanism): SavedSiteTheme {
     target: mech.target,
     darkClass: mech.darkClass,
     lightClass: mech.lightClass,
+    systemClass: mech.systemClass ?? null,
     hadDark: Boolean(el?.classList.contains(mech.darkClass)),
     hadLight: Boolean(
       mech.lightClass && el?.classList.contains(mech.lightClass),
+    ),
+    hadSystem: Boolean(
+      mech.systemClass && el?.classList.contains(mech.systemClass),
     ),
   };
 }
@@ -336,6 +443,7 @@ export function writeSiteAppearance(
     if (el.getAttribute(mech.attr) !== next) el.setAttribute(mech.attr, next);
     return;
   }
+  if (mech.systemClass) el.classList.remove(mech.systemClass);
   if (appearance === "dark") {
     el.classList.add(mech.darkClass);
     if (mech.lightClass) el.classList.remove(mech.lightClass);
@@ -356,4 +464,6 @@ export function restoreSiteTheme(saved: SavedSiteTheme): void {
   }
   el.classList.toggle(saved.darkClass, saved.hadDark);
   if (saved.lightClass) el.classList.toggle(saved.lightClass, saved.hadLight);
+  if (saved.systemClass)
+    el.classList.toggle(saved.systemClass, saved.hadSystem);
 }

@@ -222,6 +222,15 @@ test("custom :root tokens classify channels, remap accurately, and keep identity
   assert.equal(tokenChannel("--muted-bg"), "bg");
   assert.equal(tokenChannel("--line"), "border");
   assert.equal(tokenChannel("--control-border"), "border");
+  // GitHub Primer, Wikipedia Codex, and Bootstrap naming patterns.
+  assert.equal(tokenChannel("--fgColor-default"), "text");
+  assert.equal(tokenChannel("--bgColor-muted"), "bg");
+  assert.equal(tokenChannel("--borderColor-default"), "border");
+  assert.equal(tokenChannel("--color-base"), "text");
+  assert.equal(tokenChannel("--background-color-neutral-subtle"), "bg");
+  assert.equal(tokenChannel("--border-color-base"), "border");
+  assert.equal(tokenChannel("--bs-body-color"), "text");
+  assert.equal(tokenChannel("--bs-body-bg"), "bg");
 
   const customSite: ScanSample = {
     url: "https://custom.example.com/",
@@ -358,4 +367,44 @@ test("buildDualModeCss emits both dark and light rules for attribute and class m
   assert.ok(classCss.includes(`html:root.dark{`));
   assert.ok(classCss.includes(`html:root:not(.dark){`));
   assert.ok(!classCss.includes(`prefers-color-scheme`));
+});
+
+test("dark site white button text never hijacks white headings onto dark accentForeground", () => {
+  const darkWithWhiteButtons: ScanSample = {
+    url: "https://docs.example.com/",
+    title: "Dark Docs",
+    page: "#0d1117",
+    tokens: {},
+    customTokens: {
+      "--fgColor-default": { hex: "#f0f6fc", alpha: 1, format: "color" },
+      "--bgColor-default": { hex: "#0d1117", alpha: 1, format: "color" },
+    },
+    backgrounds: {
+      surface: [{ hex: "#161b22", weight: 200_000 }],
+      button: [{ hex: "#238636", weight: 8_000 }],
+      input: [],
+    },
+    texts: {
+      body: [
+        { hex: "#9198a1", weight: 50_000 },
+        { hex: "#f0f6fc", weight: 20_000 },
+        { hex: "#ffffff", weight: 15_000 },
+      ],
+      link: [{ hex: "#58a6ff", weight: 3_000 }],
+      button: [{ hex: "#ffffff", weight: 2_000 }],
+    },
+    borders: [{ hex: "#30363d", weight: 5_000 }],
+  };
+  const scan = themeFromScan(darkWithWhiteButtons);
+  const catppuccin = presets.find((p) => p.name === "Catppuccin")!;
+  const dark = planRemap(scan, catppuccin, "dark");
+  const light = planRemap(scan, catppuccin, "light");
+  // Catppuccin Mocha has dark accentForeground (#11111b) and light foreground (#cdd6f4).
+  // White headings and --fgColor-default must stay light in dark mode, and flip dark in light mode!
+  const heading = dark.color("#ffffff", "text");
+  const fgDark = dark.customTokens["--fgColor-default"]?.hex ?? "#f0f6fc";
+  const fgLight = light.customTokens["--fgColor-default"]?.hex ?? "#f0f6fc";
+  assert.ok(parseInt(heading.slice(1, 3), 16) > 150, `heading stayed light: ${heading}`);
+  assert.ok(parseInt(fgDark.slice(1, 3), 16) > 150, `--fgColor-default stayed light in dark mode: ${fgDark}`);
+  assert.ok(parseInt(fgLight.slice(1, 3), 16) < 120, `--fgColor-default flipped dark in light mode: ${fgLight}`);
 });

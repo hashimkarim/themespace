@@ -10,6 +10,7 @@ import {
   type ScanSample,
 } from "../src/core/scan";
 import { planRemap } from "../src/core/remap";
+import { buildDualModeCss } from "../src/core/dual-mode";
 
 const lightSite: ScanSample = {
   url: "https://news.example.com/article",
@@ -307,4 +308,54 @@ test("style tokens (radius, fonts, shadows, motion) remap when changed and keep 
   assert.ok(next.style.fontTokens["--font-body"].includes("Space Grotesk"));
   assert.equal(next.style.shadowTokens["--shadow-float"], "none");
   assert.equal(next.style.motion, 0);
+});
+
+test("buildDualModeCss emits both dark and light rules for attribute and class mechanisms", () => {
+  const scan = themeFromScan({
+    ...lightSite,
+    tokens: { "--background": "#ffffff", "--foreground": "#1f2328" },
+  });
+  const theme = presets.find((p) => p.modes.dark && p.modes.light)!;
+  const dark = planRemap(scan, theme, "dark");
+  const light = planRemap(scan, theme, "light");
+  const darkBg = resolve(theme, "dark").background;
+  const lightBg = resolve(theme, "light").background;
+
+  const attrCss = buildDualModeCss(
+    {
+      kind: "attr",
+      target: "html",
+      attr: "data-theme",
+      darkValue: "dark",
+      lightValue: "light",
+      unsetFollowsMedia: true,
+      defaultAppearance: "dark",
+    },
+    dark,
+    light,
+    { canvas: "#ffffff", textAnchor: "#1f2328" },
+  );
+  assert.ok(attrCss.includes(`html:root[data-theme="dark"]{`));
+  assert.ok(attrCss.includes(`html:root[data-theme="light"]{`));
+  assert.ok(attrCss.includes(`--background:${darkBg}!important;`));
+  assert.ok(attrCss.includes(`--background:${lightBg}!important;`));
+  assert.ok(attrCss.includes(`@media (prefers-color-scheme:dark){`));
+  assert.ok(attrCss.includes(`@media (prefers-color-scheme:light){`));
+
+  const classCss = buildDualModeCss(
+    {
+      kind: "class",
+      target: "html",
+      darkClass: "dark",
+      lightClass: null,
+      unsetFollowsMedia: false,
+      defaultAppearance: "light",
+    },
+    dark,
+    light,
+    { canvas: "#ffffff" },
+  );
+  assert.ok(classCss.includes(`html:root.dark{`));
+  assert.ok(classCss.includes(`html:root:not(.dark){`));
+  assert.ok(!classCss.includes(`prefers-color-scheme`));
 });

@@ -1,4 +1,10 @@
-import { parseTheme, presets, resolve, type Theme } from "../../web/lib/theme";
+import {
+  parseTheme,
+  presets,
+  resolve,
+  type Appearance,
+  type Theme,
+} from "../../web/lib/theme";
 import { themeFromScan } from "./core/scan";
 import type {
   AppearanceChoice,
@@ -78,14 +84,19 @@ async function ensureEngine(tabId: number) {
   }
 }
 
-function updateBadge(tabId: number, theme?: Theme) {
+function updateBadge(tabId: number, theme?: Theme, appearance?: Appearance) {
   try {
     if (!chrome.action?.setBadgeText) return;
     if (!theme) {
       void chrome.action.setBadgeText({ tabId, text: "" });
       return;
     }
-    const accent = resolve(theme, theme.defaultAppearance).accentFill;
+    const accent = resolve(
+      theme,
+      appearance && theme.modes[appearance]
+        ? appearance
+        : theme.defaultAppearance,
+    ).accentFill;
     void chrome.action.setBadgeBackgroundColor({ tabId, color: accent });
     void chrome.action.setBadgeText({ tabId, text: "●" });
   } catch {
@@ -106,7 +117,7 @@ async function applyTo(
     appearance,
     label: label(ref, theme),
   });
-  updateBadge(tabId, status.applied ? theme : undefined);
+  updateBadge(tabId, status.applied ? theme : undefined, status.appearance);
   return status;
 }
 
@@ -465,14 +476,45 @@ async function handle(
           site.ref.kind === "studio"
             ? ((await local("studio"))?.theme ?? site.theme)
             : site.theme;
-        await send(tabId, {
+        const status = await send<EngineStatus>(tabId, {
           type: "ts:apply",
           theme,
           appearance: site.appearance,
           label: label(site.ref, theme),
         });
-        updateBadge(tabId, theme);
+        updateBadge(tabId, theme, status.appearance);
       }
+      return null;
+    }
+    case "site-appearance-changed": {
+      const tabId = sender.tab?.id;
+      if (tabId === undefined || sender.frameId !== 0) return null;
+      const next = message.appearance;
+      if (next !== "dark" && next !== "light") return null;
+      const all = await previews();
+      let activeTheme: Theme | undefined;
+      if (all[tabId]) {
+        all[tabId] = { ...all[tabId], appearance: next };
+        activeTheme = all[tabId].theme;
+        await setPreviews(all);
+      }
+      const origin = originOf(sender.tab?.url ?? sender.url);
+      if (origin) {
+        const sites = (await local("sites")) ?? {};
+        if (sites[origin]) {
+          sites[origin] = { ...sites[origin], appearance: next };
+          activeTheme ??= sites[origin].theme;
+          await chrome.storage.local.set({ sites });
+        }
+      }
+      if (activeTheme) updateBadge(tabId, activeTheme, next);
+      chrome.runtime
+        .sendMessage({
+          type: "tab-appearance-changed",
+          tabId,
+          appearance: next,
+        })
+        .catch(() => {});
       return null;
     }
     case "studio-draft":

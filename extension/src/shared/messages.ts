@@ -57,9 +57,17 @@ export type BackgroundMessage =
   | { type: "publish"; theme: Theme }
   | { type: "save-from-app"; theme: Theme }
   | { type: "engine-ready" }
+  | { type: "site-appearance-changed"; appearance: Appearance }
   | { type: "studio-draft"; theme: Theme }
   | { type: "take-import" }
   | { type: "set-server"; server: string };
+
+/** Background → popup live state notifications. */
+export type PopupEvent = {
+  type: "tab-appearance-changed";
+  tabId: number;
+  appearance: Appearance;
+};
 
 export type Library = {
   server: string;

@@ -74,6 +74,24 @@ a{color:#0070f3}`,
   ),
 };
 
+const multiThemeSite = `<!doctype html><html data-theme="light"><head><title>Dual Theme App</title><style>
+:root,:root[data-theme="light"]{--background:#ffffff;--foreground:#171717;--secondary:#f5f5f5;--primary:#0070f3;--primary-foreground:#ffffff;--border:#e5e5e5}
+:root[data-theme="dark"]{--background:#0b1020;--foreground:#f1f5f9;--secondary:#162032;--primary:#38bdf8;--primary-foreground:#0b1020;--border:#2b3850}
+body{margin:0;background:var(--background);color:var(--foreground);font:16px system-ui}
+main{padding:24px;max-width:720px}
+.card{background:var(--secondary);border:1px solid var(--border);border-radius:8px;padding:16px;margin:16px 0}
+button{background:var(--primary);color:var(--primary-foreground);border:0;padding:8px 12px;border-radius:6px;cursor:pointer}
+</style></head><body><main><h1>Dual Theme App</h1>
+<p>Body copy long enough to carry weight in the scan, and then a bit more so text is the heaviest color here.</p>
+<div class="card"><p>Card content with more words to weigh.</p>
+<button id="site-toggle" type="button">Toggle theme</button></div>
+</main><script>
+document.getElementById("site-toggle").addEventListener("click", () => {
+  const cur = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  document.documentElement.dataset.theme = cur === "dark" ? "light" : "dark";
+});
+</script></body></html>`;
+
 const studio = `<!doctype html><html><head><title>ThemeSpace (fake)</title></head><body>
 <p id="log">waiting</p><script>
 window.received = [];
@@ -102,7 +120,12 @@ const server = createServer((req, res) => {
   }
   res.writeHead(200, { "content-type": "text/html" });
   res.end(
-    pages[url.pathname] ?? (url.pathname === "/site" ? lightSite : studio),
+    pages[url.pathname] ??
+      (url.pathname === "/site"
+        ? lightSite
+        : url.pathname === "/multi-theme"
+          ? multiThemeSite
+          : studio),
   );
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -458,6 +481,139 @@ try {
       await tab.close();
     });
   }
+  await check(
+    "multi-theme site injects both modes and syncs website ⇄ extension toggles",
+    async () => {
+      const dual = structuredClone(dark);
+      dual.id = "dual-demo";
+      dual.name = "Dual Demo";
+      dual.modes.light = {
+        background: "#fdf6e3",
+        surface: "#eee8d5",
+        foreground: "#073642",
+        accent: "#268bd2",
+        muted: "#586e75",
+        success: "#859900",
+        warning: "#b58900",
+        error: "#dc322f",
+        overrides: {
+          accentFill: "#cb4b16",
+          accentForeground: "#fdf6e3",
+          border: "#d3cbb8",
+        },
+      };
+      const tab = await context.newPage();
+      const url = `http://127.0.0.1:${port}/multi-theme`;
+      await tab.goto(url);
+      await tab.bringToFront();
+      const tab2Id = await popup.evaluate(
+        async (u) => (await chrome.tabs.query({ url: u })).at(0).id,
+        url,
+      );
+      const before = await tab.screenshot();
+
+      // Identity round-trip on multi-theme site.
+      const own = await call({ type: "scan", tabId: tab2Id });
+      await call({
+        type: "preview",
+        tabId: tab2Id,
+        entry: { ref: { kind: "picked", id: own.id }, theme: own },
+        appearance: "auto",
+      });
+      assert.ok(
+        (await tab.screenshot()).equals(before),
+        "own theme on multi-theme site is pixel-identical",
+      );
+
+      // Apply dual-mode theme in auto mode: follows site's current light mode.
+      await call({
+        type: "preview",
+        tabId: tab2Id,
+        entry: { ref: { kind: "picked", id: "dual-demo" }, theme: dual },
+        appearance: "auto",
+      });
+      assert.equal(
+        await tab.evaluate(() => getComputedStyle(document.body).backgroundColor),
+        "rgb(253, 246, 227)",
+        "auto follows the site's current light mode",
+      );
+
+      // Open popup bound to this tab to test live bidirectional sync.
+      const ui = await context.newPage();
+      await ui.setViewportSize({ width: 360, height: 640 });
+      await ui.goto(`chrome-extension://${id}/popup.html?tab=${tab2Id}`);
+      await ui.getByText("Dual Demo").first().waitFor();
+
+      // 1) Website → Extension: clicking the site's own toggle switches to ThemeSpace Dark & updates popup.
+      await tab.locator("#site-toggle").click();
+      await tab.waitForFunction(
+        () =>
+          getComputedStyle(document.body).backgroundColor === "rgb(16, 19, 26)",
+        null,
+        { timeout: 3000 },
+      );
+      await ui.waitForFunction(
+        () =>
+          document
+            .querySelector('[data-appearance="dark"]')
+            ?.getAttribute("aria-pressed") === "true",
+        null,
+        { timeout: 3000 },
+      );
+
+      // 2) Extension → Website: clicking Light in popup switches both ThemeSpace palette & site's data-theme.
+      await ui.getByRole("button", { name: "Light" }).click();
+      await tab.waitForFunction(
+        () =>
+          document.documentElement.dataset.theme === "light" &&
+          getComputedStyle(document.body).backgroundColor ===
+            "rgb(253, 246, 227)",
+        null,
+        { timeout: 3000 },
+      );
+
+      // 3) Extension → Website (Dark) then Website → Extension (Light).
+      await ui.getByRole("button", { name: "Dark" }).click();
+      await tab.waitForFunction(
+        () =>
+          document.documentElement.dataset.theme === "dark" &&
+          getComputedStyle(document.body).backgroundColor === "rgb(16, 19, 26)",
+        null,
+        { timeout: 3000 },
+      );
+      await tab.locator("#site-toggle").click();
+      await tab.waitForFunction(
+        () =>
+          document.documentElement.dataset.theme === "light" &&
+          getComputedStyle(document.body).backgroundColor ===
+            "rgb(253, 246, 227)",
+        null,
+        { timeout: 3000 },
+      );
+      await ui.waitForFunction(
+        () =>
+          document
+            .querySelector('[data-appearance="light"]')
+            ?.getAttribute("aria-pressed") === "true",
+        null,
+        { timeout: 3000 },
+      );
+
+      // Revert restores original site colors pixel-identically.
+      await call({ type: "revert", tabId: tab2Id });
+      assert.equal(
+        await tab.evaluate(() => document.documentElement.dataset.theme),
+        "light",
+      );
+      assert.ok(
+        (await tab.screenshot()).equals(before),
+        "revert restores multi-theme site pixel-identically",
+      );
+
+      await ui.close();
+      await tab.close();
+    },
+  );
   await check(
     "pinning a theme loads it on every visit, and unpinning stops it",
     async () => {

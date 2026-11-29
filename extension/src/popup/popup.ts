@@ -3,6 +3,7 @@ import type {
   AppearanceChoice,
   BackgroundMessage,
   Library,
+  PopupEvent,
   TabState,
   ThemeEntry,
   ThemeRef,
@@ -593,6 +594,24 @@ function pickInitialTab() {
   }
   renderList();
 }
+
+chrome.runtime.onMessage.addListener((message: PopupEvent) => {
+  if (
+    message?.type === "tab-appearance-changed" &&
+    message.tabId === tabId
+  ) {
+    appearance = message.appearance;
+    if (state?.status) state.status.appearance = message.appearance;
+    if (state?.preview) state.preview.appearance = message.appearance;
+    if (state?.assignment) state.assignment.appearance = message.appearance;
+    if (state?.origin && library?.sites[state.origin]) {
+      library.sites[state.origin].appearance = message.appearance;
+      if (tab === "sites") renderList();
+    }
+    renderSite();
+  }
+  return false;
+});
 
 guard(async () => {
   const [active] = await chrome.tabs.query({

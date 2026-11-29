@@ -15,7 +15,8 @@ import {
   type ScanSample,
 } from "../core/scan";
 import { planRemap, type Remap } from "../core/remap";
-import type { Theme } from "../../../web/lib/theme";
+import { buildDualModeCss, type SiteThemeMechanism } from "../core/dual-mode";
+import type { Appearance, Theme } from "../../../web/lib/theme";
 import type {
   AppearanceChoice,
   EngineMessage,
@@ -29,6 +30,15 @@ import {
   isSkipped,
   toRgba,
 } from "./collect";
+import {
+  captureSiteTheme,
+  detectSiteTheme,
+  readSiteAppearance,
+  restoreSiteTheme,
+  siteThemeElement,
+  writeSiteAppearance,
+  type SavedSiteTheme,
+} from "./site-theme";
 
 type Saved = { value: string; priority: string };
 const colorProps: [string, Channel][] = [
@@ -94,7 +104,85 @@ class Engine {
   private scheduled = false;
   private calm: CSSStyleSheet | null = null;
   private stillSheet: CSSStyleSheet | null = null;
+  private themeSheet: CSSStyleSheet | null = null;
   private canvas: string | null = null;
+  private siteTheme: SiteThemeMechanism | null = null;
+  private siteThemeSaved: SavedSiteTheme | null = null;
+  private dualRemaps: Record<Appearance, Remap> | null = null;
+  private syncDepth = 0;
+  private svgReflushTimer: number | null = null;
+
+  private updateTokenSets(remap: Remap) {
+    this.tokenColors.clear();
+    this.tokenRadii.clear();
+    for (const value of Object.values(remap.tokens))
+      this.tokenColors.add(value);
+    for (const { hex } of Object.values(remap.customTokens))
+      this.tokenColors.add(hex);
+    for (const value of Object.values(remap.style.radiusTokens)) {
+      const px = parseFloat(value);
+      if (Number.isFinite(px)) this.tokenRadii.add(px);
+    }
+  }
+
+  private withSiteSyncGuard(fn: () => void) {
+    this.syncDepth++;
+    try {
+      fn();
+    } finally {
+      queueMicrotask(() => {
+        this.syncDepth = Math.max(0, this.syncDepth - 1);
+      });
+    }
+  }
+
+  private syncSiteAppearance(mech: SiteThemeMechanism, appearance: Appearance) {
+    if (!this.siteThemeSaved) this.siteThemeSaved = captureSiteTheme(mech);
+    this.withSiteSyncGuard(() => writeSiteAppearance(mech, appearance));
+  }
+
+  private recolorSvgFilters() {
+    for (const el of document.querySelectorAll(
+      "svg stop, svg feFlood, svg feDropShadow, svg feComponentTransfer",
+    )) {
+      if (el instanceof SVGElement)
+        this.recolorSvgFilterOrStop(el, getComputedStyle(el));
+    }
+  }
+
+  private handleSiteAppearanceChange() {
+    if (!this.siteTheme || !this.dualRemaps || !this.status.applied) return;
+    const next = readSiteAppearance(this.siteTheme);
+    if (next === this.status.appearance) return;
+    const nextRemap = this.dualRemaps[next];
+    if (!nextRemap) return;
+
+    // The user toggled the site's own theme control, so keep their mode on revert.
+    this.siteThemeSaved = null;
+    this.remap = nextRemap;
+    this.updateTokenSets(nextRemap);
+    this.status = { ...this.status, appearance: next };
+
+    this.recolorSvgFilters();
+    for (const ref of this.touched) {
+      const el = ref.deref();
+      if (el) this.queue.add(el);
+    }
+    for (const el of allElements(document.body ?? document.documentElement))
+      this.queue.add(el);
+    this.flush(40);
+
+    // Follow-up SVG pass in case the site's framework updates filter nodes asynchronously.
+    if (this.svgReflushTimer !== null) cancelAnimationFrame(this.svgReflushTimer);
+    this.svgReflushTimer = requestAnimationFrame(() => {
+      this.svgReflushTimer = null;
+      if (this.status.applied) this.recolorSvgFilters();
+    });
+
+    chrome.runtime
+      .sendMessage({ type: "site-appearance-changed", appearance: next })
+      .catch(() => {});
+  }
 
   private isTokenRadius(px: number) {
     for (const r of this.tokenRadii) if (Math.abs(px - r) <= 1) return true;
@@ -128,47 +216,111 @@ class Engine {
       this.release();
       this.sample = collect();
       this.scan = themeFromScan(this.sample);
+      this.siteTheme = detectSiteTheme(this.scan.appearance);
     }
     const scan = this.scan!;
-    const remap = (this.remap = planRemap(scan, theme, appearance));
     // Capture the original canvas color before rewriting any :root custom properties.
     this.canvas ??= this.canvasColor();
     // Never touch color-scheme: it re-resolves the site's own light-dark() colors
     // underneath us. Scrollbars are themed directly instead.
     const formats = this.sample.tokenFormats ?? {};
-    // Restore any custom properties overridden by a previous theme that aren't in the new one.
-    const nextTokenNames = new Set([
-      ...Object.keys(remap.tokens),
-      ...Object.keys(remap.customTokens),
-      ...Object.keys(remap.style.radiusTokens),
-      ...Object.keys(remap.style.fontTokens),
-      ...Object.keys(remap.style.shadowTokens),
-    ]);
-    for (const prop of [...this.rootSaved.keys()]) {
-      if (prop.startsWith("--") && !nextTokenNames.has(prop))
-        this.restoreRoot(prop);
+    const text = scan.anchors.find((x) => x.role === "foreground")?.color;
+    const dual = Boolean(
+      this.siteTheme && theme.modes.dark && theme.modes.light,
+    );
+
+    let remap: Remap;
+    if (dual) {
+      const mech = this.siteTheme!;
+      if (appearance === "auto" && this.siteThemeSaved) {
+        const saved = this.siteThemeSaved;
+        this.siteThemeSaved = null;
+        this.withSiteSyncGuard(() => restoreSiteTheme(saved));
+      }
+      const activeAppearance: Appearance =
+        appearance === "auto" ? readSiteAppearance(mech) : appearance;
+      const darkRemap = planRemap(scan, theme, "dark");
+      const lightRemap = planRemap(scan, theme, "light");
+      this.dualRemaps = { dark: darkRemap, light: lightRemap };
+      remap = this.remap = this.dualRemaps[activeAppearance];
+
+      // Clear any inline :root properties from an earlier single-mode apply so
+      // the dual-mode stylesheet can switch cleanly when the site toggles theme.
+      for (const prop of [...this.rootSaved.keys()]) this.restoreRoot(prop);
+
+      const css = buildDualModeCss(mech, darkRemap, lightRemap, {
+        tokenFormats: formats,
+        canvas: this.canvas,
+        textAnchor: text,
+      });
+      if (!this.themeSheet) this.themeSheet = new CSSStyleSheet();
+      this.themeSheet.replaceSync(css);
+      if (!document.adoptedStyleSheets.includes(this.themeSheet)) {
+        document.adoptedStyleSheets = [
+          ...document.adoptedStyleSheets,
+          this.themeSheet,
+        ];
+      }
+      if (appearance !== "auto") {
+        this.syncSiteAppearance(mech, activeAppearance);
+      }
+      // Notify sites observing html[style] (e.g. canvas/WebGL renderers reading CSS vars).
+      this.setRoot("--ts-applied", `${label}:${activeAppearance}`);
+      this.updateTokenSets(remap);
+    } else {
+      this.dualRemaps = null;
+      if (this.themeSheet) {
+        document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+          (s) => s !== this.themeSheet,
+        );
+      }
+      if (this.siteThemeSaved) {
+        const saved = this.siteThemeSaved;
+        this.siteThemeSaved = null;
+        this.withSiteSyncGuard(() => restoreSiteTheme(saved));
+      }
+      remap = this.remap = planRemap(scan, theme, appearance);
+      // Restore any custom properties overridden by a previous theme that aren't in the new one.
+      const nextTokenNames = new Set([
+        ...Object.keys(remap.tokens),
+        ...Object.keys(remap.customTokens),
+        ...Object.keys(remap.style.radiusTokens),
+        ...Object.keys(remap.style.fontTokens),
+        ...Object.keys(remap.style.shadowTokens),
+      ]);
+      for (const prop of [...this.rootSaved.keys()]) {
+        if (prop.startsWith("--") && !nextTokenNames.has(prop))
+          this.restoreRoot(prop);
+      }
+      for (const [name, value] of Object.entries(remap.tokens)) {
+        this.setRoot(
+          name,
+          formats[name] === "bare-hsl" ? bareHsl(value) : value,
+        );
+      }
+      for (const [name, { value }] of Object.entries(remap.customTokens)) {
+        this.setRoot(name, value);
+      }
+      for (const [name, value] of Object.entries(remap.style.radiusTokens)) {
+        this.setRoot(name, value);
+      }
+      for (const [name, value] of Object.entries(remap.style.fontTokens)) {
+        this.setRoot(name, value);
+      }
+      for (const [name, value] of Object.entries(remap.style.shadowTokens)) {
+        this.setRoot(name, value);
+      }
+      this.updateTokenSets(remap);
+      // Recolor the canvas itself: html's background, else body's, else the browser's white.
+      const track = remap.color(this.canvas, "bg");
+      this.setRoot("background-color", track);
+      if (text)
+        this.setRoot(
+          "scrollbar-color",
+          `${mixHex(remap.color(text, "text"), track, 0.55)} ${track}`,
+        );
     }
-    this.tokenColors.clear();
-    this.tokenRadii.clear();
-    for (const [name, value] of Object.entries(remap.tokens)) {
-      this.setRoot(name, formats[name] === "bare-hsl" ? bareHsl(value) : value);
-      this.tokenColors.add(value);
-    }
-    for (const [name, { value, hex }] of Object.entries(remap.customTokens)) {
-      this.setRoot(name, value);
-      this.tokenColors.add(hex);
-    }
-    for (const [name, value] of Object.entries(remap.style.radiusTokens)) {
-      this.setRoot(name, value);
-      const px = parseFloat(value);
-      if (Number.isFinite(px)) this.tokenRadii.add(px);
-    }
-    for (const [name, value] of Object.entries(remap.style.fontTokens)) {
-      this.setRoot(name, value);
-    }
-    for (const [name, value] of Object.entries(remap.style.shadowTokens)) {
-      this.setRoot(name, value);
-    }
+
     // Apply sans font on body when the site doesn't expose :root font tokens.
     if (document.body) {
       if (
@@ -208,37 +360,48 @@ class Engine {
       Object.keys(remap.customTokens).length >= 4
         ? "tokens"
         : "computed";
-    // Recolor the canvas itself: html's background, else body's, else the browser's white.
-    this.setRoot("background-color", remap.color(this.canvas, "bg"));
-    const track = remap.color(this.canvas, "bg");
-    const text = scan.anchors.find((x) => x.role === "foreground")?.color;
-    if (text)
-      this.setRoot(
-        "scrollbar-color",
-        `${mixHex(remap.color(text, "text"), track, 0.55)} ${track}`,
-      );
     // Recolor SVG filters & gradient stops first so backdrop-filter buttons update on frame 1.
-    for (const el of document.querySelectorAll(
-      "svg stop, svg feFlood, svg feDropShadow, svg feComponentTransfer",
-    )) {
-      if (el instanceof SVGElement)
-        this.recolorSvgFilterOrStop(el, getComputedStyle(el));
-    }
+    this.recolorSvgFilters();
     // <html> too: sites often set their text color there. Its background is the canvas, above.
     this.queue.add(document.documentElement);
     for (const el of allElements(document.body ?? document.documentElement))
       this.queue.add(el);
     this.flush(40);
+    // In dual-mode, a framework (e.g. React) may update SVG filters on the next frame
+    // after we sync the site's theme attribute.
+    if (dual && appearance !== "auto") {
+      if (this.svgReflushTimer !== null)
+        cancelAnimationFrame(this.svgReflushTimer);
+      this.svgReflushTimer = requestAnimationFrame(() => {
+        this.svgReflushTimer = null;
+        if (this.status.applied) this.recolorSvgFilters();
+      });
+    }
     if (!this.observer) {
       this.observer = new MutationObserver((records) => {
+        const siteEl = this.siteTheme
+          ? siteThemeElement(this.siteTheme.target)
+          : null;
+        const themeAttr =
+          this.siteTheme?.kind === "attr" ? this.siteTheme.attr : "class";
+        let siteToggled = false;
         for (const record of records) {
           if (record.type === "attributes") {
             const el = record.target as Element;
+            if (
+              this.siteTheme &&
+              this.dualRemaps &&
+              el === siteEl &&
+              record.attributeName === themeAttr
+            ) {
+              if (this.syncDepth === 0) siteToggled = true;
+              continue;
+            }
             if (record.attributeName === "class") {
               // The site restyled this element: its originals are stale.
               this.restore(el);
               this.queue.add(el);
-            } else if (!this.intact(el)) {
+            } else if (record.attributeName === "style" && !this.intact(el)) {
               // The site rewrote the style attribute and dropped our values. Start over
               // from what it set; there's nothing of ours left to put back.
               this.forget(el);
@@ -249,13 +412,21 @@ class Engine {
             if (node instanceof Element)
               for (const el of allElements(node)) this.queue.add(el);
         }
+        if (siteToggled) this.handleSiteAppearanceChange();
         this.schedule();
       });
+      const attributeFilter = ["class", "style"];
+      if (
+        this.siteTheme?.kind === "attr" &&
+        !attributeFilter.includes(this.siteTheme.attr)
+      ) {
+        attributeFilter.push(this.siteTheme.attr);
+      }
       this.observer.observe(document.documentElement, {
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ["class", "style"],
+        attributeFilter,
       });
     }
     this.status = { applied: true, label, appearance: remap.appearance, tier };
@@ -785,6 +956,25 @@ class Engine {
     }
     this.savedAttrs.clear();
     this.origTransfers = new WeakMap();
+    if (this.svgReflushTimer !== null) {
+      cancelAnimationFrame(this.svgReflushTimer);
+      this.svgReflushTimer = null;
+    }
+    if (this.stillSheet) {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+        (s) => s !== this.stillSheet,
+      );
+    }
+    if (this.themeSheet) {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+        (s) => s !== this.themeSheet,
+      );
+    }
+    if (this.siteThemeSaved) {
+      const saved = this.siteThemeSaved;
+      this.siteThemeSaved = null;
+      restoreSiteTheme(saved);
+    }
     const root = document.documentElement.style;
     for (const [prop, s] of this.rootSaved) {
       if (s.value) root.setProperty(prop, s.value, s.priority);
@@ -793,11 +983,8 @@ class Engine {
     this.rootSaved.clear();
     this.tokenColors.clear();
     this.tokenRadii.clear();
-    if (this.stillSheet) {
-      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
-        (s) => s !== this.stillSheet,
-      );
-    }
+    this.dualRemaps = null;
+    this.siteTheme = null;
     this.remap = null;
     this.sample = null;
     this.scan = null;

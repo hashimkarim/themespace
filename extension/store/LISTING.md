@@ -45,7 +45,8 @@ What you can do:
 • Preview any theme on any website: try community themes, starter palettes, themes you've picked up, or your live ThemeSpace Studio draft on the current tab.
 • Live Studio sync: edit a color in themespace.app and watch previewed tabs update in real time.
 • Always use here: pin a theme to a specific website so it loads automatically on every visit. Site access is requested only for that site and returned automatically when you unpin.
-• Pick up any website's colors: scan a page's palette (backgrounds, surfaces, text, links, buttons, and borders) into a reusable ThemeSpace theme. Save it locally, preview it on other websites, or click "Open in ThemeSpace" to refine and publish it.
+• Pick up any website's colors: scan a page's palette (backgrounds, surfaces, text, links, buttons, and borders) into a reusable ThemeSpace theme. Save it locally, rename it inline, preview it on other websites, copy CSS variables, export JSON, or click "Open in ThemeSpace" to refine and publish it.
+• Sites manager & quick controls: manage all pinned websites in the Sites tab, search your themes, hold Peek to compare with the original page, see the active theme color right on the toolbar badge, back up/restore your local library, or trigger quick actions via right-click context menus and Alt+Shift+T / Alt+Shift+P shortcuts.
 • Clean & reversible: rewrites design tokens (--ts-* and shadcn variables) when available, preserves images and contrast, and reverts to the page's exact original colors in one click.
 
 Privacy first:
@@ -68,6 +69,7 @@ Portal: https://chrome.google.com/webstore/devconsole (one-time $5 registration 
   - **`activeTab`**: `Required to read the current page's computed colors when the user clicks "Pick up this site's theme" and to apply or revert a theme preview on the active tab on demand.`
   - **`scripting`**: `Required to inject the recoloring/scanning content script into the active tab on click, and to register per-site content scripts only for sites the user explicitly pins.`
   - **`storage`**: `Required to store the user's picked-up themes, pinned site assignments, and cached live Studio draft locally in the browser.`
+  - **`contextMenus`**: `Required to add right-click menu shortcuts ("Toggle ThemeSpace on this page" and "Pick up this site's theme") so users can apply or scan themes without opening the popup.`
   - **`host_permissions` (`https://themespace.app/*`)**: `Required to fetch public community themes, check the user's optional signed-in ThemeSpace session and saved draft, and run the window message bridge on themespace.app for live Studio preview and theme import.`
   - **`optional_host_permissions` (`https://*/*`, `http://*/*`)**: `Requested at runtime for a single site's origin only when the user explicitly toggles "Always use this theme here" to pin a theme across reloads. Permission is removed automatically when unpinned.`
 - **Remote code:** `No, I am not using remote code.` (All JS/CSS is bundled inside the extension package.)

@@ -81,8 +81,13 @@ export const fontVariable = (name: string) =>
       Inter: "var(--preview-inter)",
       "IBM Plex Sans": "var(--preview-plex)",
       "Space Grotesk": "var(--preview-space)",
+      "Plus Jakarta Sans": "var(--preview-jakarta)",
+      "DM Sans": "var(--preview-dm-sans)",
+      Rubik: "var(--preview-rubik)",
       "JetBrains Mono": "var(--preview-jetbrains)",
       "IBM Plex Mono": "var(--preview-plex-mono)",
+      "Fira Code": "var(--preview-fira-code)",
+      "Source Code Pro": "var(--preview-source-code)",
     }) as Record<string, string>
   )[name] || name;
 export function draftSnapshot(theme: Theme): Theme {

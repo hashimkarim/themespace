@@ -1828,7 +1828,9 @@ export function ThemeSpace({
                         </button>
                         <span>
                           {entry.preset
-                            ? "Starter palette"
+                            ? entry.theme.author === "ThemeSpace"
+                              ? "Starter palette"
+                              : `By ${entry.theme.author}`
                             : `By ${entry.theme.author} · v${entry.version}`}
                         </span>
                       </div>

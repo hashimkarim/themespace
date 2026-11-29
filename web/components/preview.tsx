@@ -75,8 +75,13 @@ export function ThemePreview({
     Inter: "--preview-inter",
     "IBM Plex Sans": "--preview-plex",
     "Space Grotesk": "--preview-space",
+    "Plus Jakarta Sans": "--preview-jakarta",
+    "DM Sans": "--preview-dm-sans",
+    Rubik: "--preview-rubik",
     "JetBrains Mono": "--preview-jetbrains",
     "IBM Plex Mono": "--preview-plex-mono",
+    "Fira Code": "--preview-fira-code",
+    "Source Code Pro": "--preview-source-code",
   };
   const style = {
     ...cssVariables(theme, mode),

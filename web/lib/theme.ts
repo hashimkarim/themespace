@@ -33,12 +33,17 @@ export const fontOptions = [
   "Inter",
   "IBM Plex Sans",
   "Space Grotesk",
+  "Plus Jakarta Sans",
+  "DM Sans",
+  "Rubik",
   "system-ui",
 ];
 export const monoOptions = [
   "Geist Mono",
   "JetBrains Mono",
   "IBM Plex Mono",
+  "Fira Code",
+  "Source Code Pro",
   "ui-monospace",
 ];
 export const extraRoles = [
@@ -366,6 +371,7 @@ export const presets: Theme[] = [
       "#946d24",
       "#b84251",
     ),
+    { fonts: { sans: "Plus Jakarta Sans", mono: "JetBrains Mono" } },
   ),
   preset(
     "afterglow",
@@ -391,6 +397,7 @@ export const presets: Theme[] = [
       "#906827",
       "#af4e58",
     ),
+    { fonts: { sans: "DM Sans", mono: "IBM Plex Mono" } },
   ),
   preset(
     "matcha",
@@ -416,6 +423,7 @@ export const presets: Theme[] = [
       "#8e6e34",
       "#a3534b",
     ),
+    { fonts: { sans: "Plus Jakarta Sans", mono: "IBM Plex Mono" } },
   ),
   preset(
     "tideline",
@@ -441,6 +449,7 @@ export const presets: Theme[] = [
       "#886d33",
       "#b05254",
     ),
+    { fonts: { sans: "Inter", mono: "JetBrains Mono" } },
   ),
   preset(
     "papertrail",
@@ -466,6 +475,7 @@ export const presets: Theme[] = [
       "#8c6a2b",
       "#a8574c",
     ),
+    { fonts: { sans: "IBM Plex Sans", mono: "IBM Plex Mono" } },
   ),
   preset(
     "orchid",
@@ -491,6 +501,7 @@ export const presets: Theme[] = [
       "#8b6c32",
       "#af5275",
     ),
+    { fonts: { sans: "Space Grotesk", mono: "Fira Code" } },
   ),
   preset(
     "dracula",
@@ -542,7 +553,11 @@ export const presets: Theme[] = [
         syntaxComment: "#6c664b",
       },
     ),
-    { author: "Dracula Theme", license: "MIT" },
+    {
+      author: "Dracula Theme",
+      license: "MIT",
+      fonts: { sans: "DM Sans", mono: "Fira Code" },
+    },
   ),
   preset(
     "one-dark",
@@ -594,7 +609,12 @@ export const presets: Theme[] = [
         syntaxComment: "#a0a1a7",
       },
     ),
-    { author: "Atom / One Dark", license: "MIT", style: { radius: 6 } },
+    {
+      author: "Atom / One Dark",
+      license: "MIT",
+      fonts: { sans: "Inter", mono: "Fira Code" },
+      style: { radius: 6 },
+    },
   ),
   preset(
     "catppuccin",
@@ -646,7 +666,12 @@ export const presets: Theme[] = [
         syntaxComment: "#8c8fa1",
       },
     ),
-    { author: "Catppuccin", license: "MIT", style: { radius: 10 } },
+    {
+      author: "Catppuccin",
+      license: "MIT",
+      fonts: { sans: "Plus Jakarta Sans", mono: "JetBrains Mono" },
+      style: { radius: 10 },
+    },
   ),
   preset(
     "tokyo-night",
@@ -698,7 +723,11 @@ export const presets: Theme[] = [
         syntaxComment: "#848cb5",
       },
     ),
-    { author: "enkia", license: "MIT" },
+    {
+      author: "enkia",
+      license: "MIT",
+      fonts: { sans: "Space Grotesk", mono: "JetBrains Mono" },
+    },
   ),
   preset(
     "nord",
@@ -750,7 +779,12 @@ export const presets: Theme[] = [
         syntaxComment: "#6a768c",
       },
     ),
-    { author: "Arctic Ice Studio", license: "MIT", style: { radius: 6 } },
+    {
+      author: "Arctic Ice Studio",
+      license: "MIT",
+      fonts: { sans: "Rubik", mono: "Source Code Pro" },
+      style: { radius: 6 },
+    },
   ),
   preset(
     "gruvbox",
@@ -802,7 +836,12 @@ export const presets: Theme[] = [
         syntaxComment: "#7c6f64",
       },
     ),
-    { author: "morhetz", license: "MIT", style: { radius: 4 } },
+    {
+      author: "morhetz",
+      license: "MIT",
+      fonts: { sans: "IBM Plex Sans", mono: "Fira Code" },
+      style: { radius: 4 },
+    },
   ),
   preset(
     "rose-pine",
@@ -854,7 +893,12 @@ export const presets: Theme[] = [
         syntaxComment: "#9893a5",
       },
     ),
-    { author: "Rosé Pine", license: "MIT", style: { radius: 10 } },
+    {
+      author: "Rosé Pine",
+      license: "MIT",
+      fonts: { sans: "DM Sans", mono: "IBM Plex Mono" },
+      style: { radius: 10 },
+    },
   ),
   preset(
     "solarized",
@@ -906,7 +950,12 @@ export const presets: Theme[] = [
         syntaxComment: "#93a1a1",
       },
     ),
-    { author: "Ethan Schoonover", license: "MIT", style: { radius: 4 } },
+    {
+      author: "Ethan Schoonover",
+      license: "MIT",
+      fonts: { sans: "IBM Plex Sans", mono: "Source Code Pro" },
+      style: { radius: 4 },
+    },
   ),
   preset(
     "kanagawa",
@@ -958,7 +1007,11 @@ export const presets: Theme[] = [
         syntaxComment: "#8a8980",
       },
     ),
-    { author: "rebelot", license: "MIT" },
+    {
+      author: "rebelot",
+      license: "MIT",
+      fonts: { sans: "IBM Plex Sans", mono: "JetBrains Mono" },
+    },
   ),
   preset(
     "everforest",
@@ -1010,7 +1063,11 @@ export const presets: Theme[] = [
         syntaxComment: "#939f91",
       },
     ),
-    { author: "sainnhe", license: "MIT" },
+    {
+      author: "sainnhe",
+      license: "MIT",
+      fonts: { sans: "DM Sans", mono: "Fira Code" },
+    },
   ),
   preset(
     "github",
@@ -1119,7 +1176,12 @@ export const presets: Theme[] = [
         syntaxComment: "#90908a",
       },
     ),
-    { author: "Classic Monokai", license: "MIT", style: { radius: 4 } },
+    {
+      author: "Classic Monokai",
+      license: "MIT",
+      fonts: { sans: "Inter", mono: "Source Code Pro" },
+      style: { radius: 4 },
+    },
   ),
   preset(
     "ayu",
@@ -1171,7 +1233,11 @@ export const presets: Theme[] = [
         syntaxComment: "#abb0b6",
       },
     ),
-    { author: "Ayu Theme", license: "MIT" },
+    {
+      author: "Ayu Theme",
+      license: "MIT",
+      fonts: { sans: "Inter", mono: "IBM Plex Mono" },
+    },
   ),
   preset(
     "vesper",
@@ -1226,6 +1292,7 @@ export const presets: Theme[] = [
     {
       author: "Rauno Freiberg",
       license: "MIT",
+      fonts: { sans: "Geist", mono: "Geist Mono" },
       style: { radius: 6, shadow: 0 },
     },
   ),
@@ -1282,7 +1349,7 @@ export const presets: Theme[] = [
     {
       author: "Robb Owen",
       license: "MIT",
-      fonts: { sans: "Space Grotesk", mono: "JetBrains Mono" },
+      fonts: { sans: "Space Grotesk", mono: "Fira Code" },
     },
   ),
   preset(

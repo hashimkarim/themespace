@@ -5,8 +5,13 @@ import {
   Inter,
   IBM_Plex_Sans,
   Space_Grotesk,
+  Plus_Jakarta_Sans,
+  DM_Sans,
+  Rubik,
   JetBrains_Mono,
   IBM_Plex_Mono,
+  Fira_Code,
+  Source_Code_Pro,
 } from "next/font/google";
 import "./globals.css";
 import { SitePreferences } from "@/components/site-preferences";
@@ -37,6 +42,21 @@ const space = Space_Grotesk({
   variable: "--preview-space",
   preload: false,
 });
+const jakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  variable: "--preview-jakarta",
+  preload: false,
+});
+const dmSans = DM_Sans({
+  subsets: ["latin"],
+  variable: "--preview-dm-sans",
+  preload: false,
+});
+const rubik = Rubik({
+  subsets: ["latin"],
+  variable: "--preview-rubik",
+  preload: false,
+});
 const jetbrains = JetBrains_Mono({
   subsets: ["latin"],
   variable: "--preview-jetbrains",
@@ -46,6 +66,16 @@ const plexMono = IBM_Plex_Mono({
   subsets: ["latin"],
   variable: "--preview-plex-mono",
   weight: ["400", "500"],
+  preload: false,
+});
+const firaCode = Fira_Code({
+  subsets: ["latin"],
+  variable: "--preview-fira-code",
+  preload: false,
+});
+const sourceCode = Source_Code_Pro({
+  subsets: ["latin"],
+  variable: "--preview-source-code",
   preload: false,
 });
 // Set SITE_URL to the deployed origin. Never derive social URLs from a Host header.
@@ -87,7 +117,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${geistSans.variable} ${geistMono.variable} ${inter.variable} ${plex.variable} ${space.variable} ${jetbrains.variable} ${plexMono.variable}`}
+      className={`${geistSans.variable} ${geistMono.variable} ${inter.variable} ${plex.variable} ${space.variable} ${jakarta.variable} ${dmSans.variable} ${rubik.variable} ${jetbrains.variable} ${plexMono.variable} ${firaCode.variable} ${sourceCode.variable}`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: appearanceBootstrap }} />

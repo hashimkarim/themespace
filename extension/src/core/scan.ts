@@ -20,6 +20,11 @@ export type CustomToken = {
   alpha: number;
   format: "bare-hsl" | "color";
 };
+export type StyleTokens = {
+  radius: Record<string, number>;
+  fonts: { sans: string[]; mono: string[] };
+  shadows: string[];
+};
 /** What the DOM collector reports. Pure data, so scanning is testable without a browser. */
 export type ScanSample = {
   url: string;
@@ -32,6 +37,8 @@ export type ScanSample = {
   tokenFormats?: Record<string, "bare-hsl" | "color">;
   /** All other color custom properties active on :root. */
   customTokens?: Record<string, CustomToken>;
+  /** Non-color style tokens discovered on :root (radii, fonts, shadows). */
+  styleTokens?: StyleTokens;
   backgrounds: { surface: Swatch[]; button: Swatch[]; input: Swatch[] };
   texts: { body: Swatch[]; link: Swatch[]; button: Swatch[] };
   borders: Swatch[];
@@ -63,6 +70,7 @@ export type ScanResult = {
   anchors: Anchor[];
   tokens: TokenAnchor[];
   customTokens: CustomTokenAnchor[];
+  styleTokens: StyleTokens;
 };
 
 /**
@@ -363,5 +371,10 @@ export function themeFromScan(sample: ScanSample): ScanResult {
     },
     parent: undefined,
   });
-  return { theme, appearance, anchors, tokens, customTokens };
+  const styleTokens: StyleTokens = sample.styleTokens ?? {
+    radius: {},
+    fonts: { sans: [], mono: [] },
+    shadows: [],
+  };
+  return { theme, appearance, anchors, tokens, customTokens, styleTokens };
 }

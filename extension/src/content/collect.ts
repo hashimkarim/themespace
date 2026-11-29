@@ -3,6 +3,7 @@ import {
   knownTokens,
   type CustomToken,
   type ScanSample,
+  type StyleTokens,
   type Swatch,
 } from "../core/scan";
 
@@ -151,12 +152,12 @@ export function toRgba(value: string): Rgba | null {
   return out;
 }
 
-const isButton = (el: Element) =>
+export const isButton = (el: Element) =>
   el.tagName === "BUTTON" ||
   el.getAttribute("role") === "button" ||
   (el.tagName === "INPUT" &&
     ["submit", "button", "reset"].includes((el as HTMLInputElement).type));
-const isInput = (el: Element) =>
+export const isInput = (el: Element) =>
   (el.tagName === "INPUT" && !isButton(el)) ||
   el.tagName === "TEXTAREA" ||
   el.tagName === "SELECT";
@@ -273,6 +274,16 @@ function resolveColorProp(
   return null;
 }
 
+function parseRadiusPx(raw: string, rootPx: number): number | null {
+  const m = /^(\d+(?:\.\d+)?)(px|rem|em)?$/i.exec(raw.trim());
+  if (!m) return null;
+  const n = parseFloat(m[1]);
+  if (!Number.isFinite(n)) return null;
+  const unit = (m[2] ?? "px").toLowerCase();
+  const px = unit === "px" ? n : n * rootPx;
+  return px <= 32 ? px : null;
+}
+
 /** Read the page's colors, weighted by how much of the page each one covers. */
 export function collect(limit = 8000): ScanSample {
   const surface = new Map<string, number>(),
@@ -353,8 +364,14 @@ export function collect(limit = 8000): ScanSample {
   const tokens: Record<string, string> = {};
   const tokenFormats: Record<string, "bare-hsl" | "color"> = {};
   const customTokens: Record<string, CustomToken> = {};
+  const styleTokens: StyleTokens = {
+    radius: {},
+    fonts: { sans: [], mono: [] },
+    shadows: [],
+  };
   const knownSet = new Set(knownTokens);
   const rootStyle = getComputedStyle(document.documentElement);
+  const rootPx = parseFloat(rootStyle.fontSize) || 16;
   const probe = document.createElement("span");
   probe.style.display = "none";
   document.documentElement.appendChild(probe);
@@ -370,10 +387,36 @@ export function collect(limit = 8000): ScanSample {
       }
     }
     for (const name of collectRootCustomPropNames()) {
-      if (knownSet.has(name)) continue;
       const raw = rootStyle.getPropertyValue(name).trim();
-      const value = resolveColorProp(probe, raw);
-      if (value) customTokens[name] = value;
+      if (!raw) continue;
+      if (!knownSet.has(name)) {
+        const value = resolveColorProp(probe, raw);
+        if (value) {
+          customTokens[name] = value;
+          continue;
+        }
+      }
+      // Classify non-color design tokens on :root (radius, font families, shadows).
+      const lower = name.toLowerCase();
+      if (
+        /(?:^|-)radius(?:$|-)/.test(lower) &&
+        !/(?:full|pill|round|circle|3xl)/.test(lower)
+      ) {
+        const px = parseRadiusPx(raw, rootPx);
+        if (px !== null) styleTokens.radius[name] = px;
+      } else if (
+        /(?:^|-)font(?:$|-)/.test(lower) &&
+        !/(?:weight|size|style|stretch|feature|variation|optical|synthesis|line|track|lead)/.test(
+          lower,
+        ) &&
+        !/^[\d.-]/.test(raw) &&
+        !raw.includes("cubic-bezier")
+      ) {
+        if (/(?:mono|code)/.test(lower)) styleTokens.fonts.mono.push(name);
+        else styleTokens.fonts.sans.push(name);
+      } else if (/(?:^|-)shadow(?:$|-)/.test(lower) && raw.includes("px")) {
+        styleTokens.shadows.push(name);
+      }
     }
   } finally {
     probe.remove();
@@ -382,7 +425,11 @@ export function collect(limit = 8000): ScanSample {
     .fontFamily.split(",")[0]
     ?.replace(/["']/g, "")
     .trim();
-  const radius = [...radii].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const radius =
+    [...radii].sort((a, b) => b[1] - a[1])[0]?.[0] ??
+    styleTokens.radius["--radius"] ??
+    styleTokens.radius["--radius-control"] ??
+    styleTokens.radius["--ts-radius"];
   return {
     url: location.href,
     title: document.title,
@@ -390,6 +437,7 @@ export function collect(limit = 8000): ScanSample {
     tokens,
     tokenFormats,
     customTokens,
+    styleTokens,
     backgrounds: {
       surface: swatches(surface),
       button: swatches(button),

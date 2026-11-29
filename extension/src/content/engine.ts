@@ -21,7 +21,14 @@ import type {
   EngineMessage,
   EngineStatus,
 } from "../shared/messages";
-import { allElements, collect, isSkipped, toRgba } from "./collect";
+import {
+  allElements,
+  collect,
+  isButton,
+  isInput,
+  isSkipped,
+  toRgba,
+} from "./collect";
 
 type Saved = { value: string; priority: string };
 const colorProps: [string, Channel][] = [
@@ -81,11 +88,18 @@ class Engine {
   private remap: Remap | null = null;
   /** Colors that already come from rewritten tokens; recoloring them again would double-shift. */
   private tokenColors = new Set<string>();
+  private tokenRadii = new Set<number>();
   private status: EngineStatus = { applied: false };
   private queue = new Set<Element>();
   private scheduled = false;
   private calm: CSSStyleSheet | null = null;
+  private stillSheet: CSSStyleSheet | null = null;
   private canvas: string | null = null;
+
+  private isTokenRadius(px: number) {
+    for (const r of this.tokenRadii) if (Math.abs(px - r) <= 1) return true;
+    return false;
+  }
 
   private isTokenColor(hex: string) {
     if (this.tokenColors.has(hex)) return true;
@@ -126,12 +140,16 @@ class Engine {
     const nextTokenNames = new Set([
       ...Object.keys(remap.tokens),
       ...Object.keys(remap.customTokens),
+      ...Object.keys(remap.style.radiusTokens),
+      ...Object.keys(remap.style.fontTokens),
+      ...Object.keys(remap.style.shadowTokens),
     ]);
     for (const prop of [...this.rootSaved.keys()]) {
       if (prop.startsWith("--") && !nextTokenNames.has(prop))
         this.restoreRoot(prop);
     }
     this.tokenColors.clear();
+    this.tokenRadii.clear();
     for (const [name, value] of Object.entries(remap.tokens)) {
       this.setRoot(name, formats[name] === "bare-hsl" ? bareHsl(value) : value);
       this.tokenColors.add(value);
@@ -139,6 +157,51 @@ class Engine {
     for (const [name, { value, hex }] of Object.entries(remap.customTokens)) {
       this.setRoot(name, value);
       this.tokenColors.add(hex);
+    }
+    for (const [name, value] of Object.entries(remap.style.radiusTokens)) {
+      this.setRoot(name, value);
+      const px = parseFloat(value);
+      if (Number.isFinite(px)) this.tokenRadii.add(px);
+    }
+    for (const [name, value] of Object.entries(remap.style.fontTokens)) {
+      this.setRoot(name, value);
+    }
+    for (const [name, value] of Object.entries(remap.style.shadowTokens)) {
+      this.setRoot(name, value);
+    }
+    // Apply sans font on body when the site doesn't expose :root font tokens.
+    if (document.body) {
+      if (
+        remap.style.sans &&
+        !Object.keys(remap.style.fontTokens).length
+      ) {
+        this.setProp(
+          document.body,
+          "font-family",
+          this.original(document.body, getComputedStyle(document.body), "font-family"),
+          remap.style.sans,
+        );
+      } else if (this.originals.get(document.body)?.has("font-family")) {
+        this.restoreProp(document.body, "font-family");
+      }
+    }
+    // Toggle reduced-motion stylesheet when the theme disables motion.
+    if (remap.style.motion === 0) {
+      if (!this.stillSheet) {
+        this.stillSheet = new CSSStyleSheet();
+        this.stillSheet.replaceSync(
+          "*,*::before,*::after{transition-duration:0.001ms!important;animation-duration:0.001ms!important}",
+        );
+      }
+      if (!document.adoptedStyleSheets.includes(this.stillSheet))
+        document.adoptedStyleSheets = [
+          ...document.adoptedStyleSheets,
+          this.stillSheet,
+        ];
+    } else if (this.stillSheet) {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+        (s) => s !== this.stillSheet,
+      );
     }
     const tier =
       scan.tokens.some((t) => t.role === "background") ||
@@ -527,7 +590,84 @@ class Engine {
       if (to === null) this.restoreProp(el, prop);
       else this.setProp(el, prop, from, to);
     }
+    if (el instanceof HTMLElement && el !== document.documentElement && el !== document.body) {
+      this.restyleElement(el, style, own);
+    }
     this.keepReadable(el);
+  }
+
+  /** Apply theme border-radius and flat-shadow style overrides to controls and cards. */
+  private restyleElement(
+    el: HTMLElement,
+    style: CSSStyleDeclaration,
+    own: Map<string, string> | undefined,
+  ) {
+    const remap = this.remap;
+    if (!remap) return;
+    if (remap.style.radius !== null) {
+      const origRaw = this.original(el, style, "border-radius");
+      const origPx = parseFloat(origRaw);
+      const curPx = parseFloat(style.borderTopLeftRadius);
+      const bg = toRgba(style.backgroundColor);
+      const hasBorder =
+        style.borderTopStyle !== "none" && parseFloat(style.borderTopWidth) > 0;
+      const hasBox = (bg !== null && bg.alpha >= 0.15) || hasBorder;
+      const control =
+        isButton(el) ||
+        isInput(el) ||
+        (el.tagName === "A" && hasBox);
+      const card =
+        !control &&
+        hasBox &&
+        Number.isFinite(origPx) &&
+        origPx >= 2 &&
+        origPx <= 28;
+      if (control || card) {
+        const rect = el.getBoundingClientRect();
+        const minDim = Math.min(rect.width, rect.height);
+        // Leave circular avatars, icon dots, and full pills untouched.
+        const isCircleOrPill =
+          minDim > 0 &&
+          Number.isFinite(origPx) &&
+          origPx >= minDim * 0.45 &&
+          (origPx >= 16 || Math.abs(rect.width - rect.height) < 2);
+        if (!isCircleOrPill) {
+          const alreadyFromToken =
+            !own?.has("border-radius") &&
+            Number.isFinite(curPx) &&
+            this.isTokenRadius(curPx);
+          if (!alreadyFromToken) {
+            const nextR = control
+              ? remap.style.radius
+              : Math.round(remap.style.radius * 1.35);
+            this.setProp(el, "border-radius", origRaw, `${nextR}px`);
+          }
+          // If a control wraps a backdrop-filter glass layer with a hardcoded polygon clip-path,
+          // clip the parent to the new border-radius so rounded corners stay crisp.
+          if (control && remap.style.radius > 0 && el.querySelector("[style*='clip-path']")) {
+            this.setProp(
+              el,
+              "overflow",
+              this.original(el, style, "overflow"),
+              "hidden",
+            );
+          }
+        }
+      }
+    } else if (own?.has("border-radius")) {
+      this.restoreProp(el, "border-radius");
+      if (own.has("overflow")) this.restoreProp(el, "overflow");
+    } else if (own?.has("overflow")) {
+      this.restoreProp(el, "overflow");
+    }
+
+    if (remap.style.shadow === 0) {
+      const origShadow = this.original(el, style, "box-shadow");
+      if (origShadow && origShadow !== "none")
+        this.setProp(el, "box-shadow", origShadow, "none");
+    } else if (own?.has("box-shadow")) {
+      this.restoreProp(el, "box-shadow");
+    }
   }
 
   /** Text keeps at least the contrast it had on the site (up to 4.5:1) against its new background. */
@@ -652,6 +792,12 @@ class Engine {
     }
     this.rootSaved.clear();
     this.tokenColors.clear();
+    this.tokenRadii.clear();
+    if (this.stillSheet) {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+        (s) => s !== this.stillSheet,
+      );
+    }
     this.remap = null;
     this.sample = null;
     this.scan = null;

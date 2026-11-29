@@ -11,6 +11,24 @@ import {
 } from "./color";
 import type { Anchor, Channel, ScanResult } from "./scan";
 
+export type StyleRemap = {
+  /** Target control radius in px, or null when unchanged from the site. */
+  radius: number | null;
+  /** Target CSS values for discovered :root --*radius* custom properties. */
+  radiusTokens: Record<string, string>;
+  /** Target CSS font-family strings for sans and mono when changed from the site. */
+  sans: string | null;
+  mono: string | null;
+  /** Target CSS values for discovered :root --*font* custom properties. */
+  fontTokens: Record<string, string>;
+  /** Shadow intensity (0 = flat/none), or null when unchanged. */
+  shadow: number | null;
+  /** Target CSS values for discovered :root --*shadow* custom properties. */
+  shadowTokens: Record<string, string>;
+  /** Motion scale (0 = reduced/no transitions), or null when unchanged. */
+  motion: number | null;
+};
+
 export type Remap = {
   appearance: Appearance;
   /** New color for a site color used as a background, text, or border. */
@@ -19,6 +37,8 @@ export type Remap = {
   tokens: Record<string, string>;
   /** New values for any other discovered :root CSS color custom properties (formatted CSS value + hex). */
   customTokens: Record<string, { value: string; hex: string }>;
+  /** Non-color style overrides (radius, fonts, shadows, motion). */
+  style: StyleRemap;
 };
 
 /** Pick the appearance to show: the requested one if the theme has it. */
@@ -103,7 +123,72 @@ export function planRemap(
         : formatColor({ hex: next, alpha: t.alpha });
     customTokens[t.name] = { value, hex: next };
   }
-  return { appearance, color, tokens, customTokens };
+  const styleTokens = scan.styleTokens ?? {
+    radius: {},
+    fonts: { sans: [], mono: [] },
+    shadows: [],
+  };
+  const baseRadius = scan.theme.style.radius;
+  const targetRadius =
+    theme.style.radius !== baseRadius
+      ? Math.max(0, Math.min(24, Math.round(theme.style.radius)))
+      : null;
+  const radiusTokens: Record<string, string> = {};
+  if (targetRadius !== null) {
+    for (const name of Object.keys(styleTokens.radius)) {
+      const lower = name.toLowerCase();
+      let px = targetRadius;
+      if (targetRadius === 0) px = 0;
+      else if (/(?:^|-)(xs|sm)$/.test(lower))
+        px = Math.max(1, Math.round(targetRadius * 0.65));
+      else if (/(?:^|-)(card|lg)$/.test(lower))
+        px = Math.round(targetRadius * 1.4);
+      else if (/(?:^|-)(xl|2xl)$/.test(lower))
+        px = Math.round(targetRadius * 1.8);
+      radiusTokens[name] = `${px}px`;
+    }
+  }
+  const sans =
+    theme.fonts.sans && theme.fonts.sans !== scan.theme.fonts.sans
+      ? theme.fonts.sans === "system-ui"
+        ? "system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
+        : `"${theme.fonts.sans}", system-ui, -apple-system, sans-serif`
+      : null;
+  const mono =
+    theme.fonts.mono && theme.fonts.mono !== scan.theme.fonts.mono
+      ? theme.fonts.mono === "ui-monospace"
+        ? "ui-monospace, SFMono-Regular, Menlo, monospace"
+        : `"${theme.fonts.mono}", ui-monospace, SFMono-Regular, Menlo, monospace`
+      : null;
+  const fontTokens: Record<string, string> = {};
+  if (sans) for (const name of styleTokens.fonts.sans) fontTokens[name] = sans;
+  if (mono) for (const name of styleTokens.fonts.mono) fontTokens[name] = mono;
+
+  const shadow =
+    theme.style.shadow !== scan.theme.style.shadow ? theme.style.shadow : null;
+  const shadowTokens: Record<string, string> = {};
+  if (shadow === 0) {
+    for (const name of styleTokens.shadows) shadowTokens[name] = "none";
+  }
+  const motion =
+    theme.style.motion !== scan.theme.style.motion ? theme.style.motion : null;
+
+  return {
+    appearance,
+    color,
+    tokens,
+    customTokens,
+    style: {
+      radius: targetRadius,
+      radiusTokens,
+      sans,
+      mono,
+      fontTokens,
+      shadow,
+      shadowTokens,
+      motion,
+    },
+  };
 }
 
 /**

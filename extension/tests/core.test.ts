@@ -267,3 +267,44 @@ test("custom :root tokens classify channels, remap accurately, and keep identity
   assert.equal(light.customTokens["--line"].hex, want.border);
   assert.ok(light.customTokens["--control-border"].value.includes("0.7"));
 });
+
+test("style tokens (radius, fonts, shadows, motion) remap when changed and keep identity on own scan", () => {
+  const styledSite: ScanSample = {
+    ...lightSite,
+    radius: 2,
+    styleTokens: {
+      radius: {
+        "--radius-control": 2,
+        "--radius-card": 4,
+        "--radius-sm": 2,
+      },
+      fonts: {
+        sans: ["--font-body", "--font-heading"],
+        mono: ["--font-mono"],
+      },
+      shadows: ["--shadow-float"],
+    },
+  };
+  const scan = themeFromScan(styledSite);
+  const own = planRemap(scan, scan.theme);
+  assert.equal(own.style.radius, null);
+  assert.deepEqual(own.style.radiusTokens, {});
+  assert.equal(own.style.sans, null);
+  assert.deepEqual(own.style.fontTokens, {});
+  assert.equal(own.style.shadow, null);
+
+  const rounded = structuredClone(scan.theme);
+  rounded.style.radius = 16;
+  rounded.style.shadow = 0;
+  rounded.style.motion = 0;
+  rounded.fonts.sans = "Space Grotesk";
+  rounded.fonts.mono = "JetBrains Mono";
+  const next = planRemap(scan, rounded, "light");
+  assert.equal(next.style.radius, 16);
+  assert.equal(next.style.radiusTokens["--radius-control"], "16px");
+  assert.equal(next.style.radiusTokens["--radius-card"], "22px");
+  assert.equal(next.style.radiusTokens["--radius-sm"], "10px");
+  assert.ok(next.style.fontTokens["--font-body"].includes("Space Grotesk"));
+  assert.equal(next.style.shadowTokens["--shadow-float"], "none");
+  assert.equal(next.style.motion, 0);
+});

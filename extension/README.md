@@ -47,7 +47,14 @@ with a `MutationObserver`, images are never touched, and revert is exact.
 **Fonts are separate from colors.** A font pack names a family for body text,
 headings, controls, and code. Use one alone, or attach it to a theme, which
 keeps its own copy. Families come from the fonts shipped with the extension, so
-they load under any site's policy and never contact a font host.
+they load under any site's policy and never contact a font host. A page loads
+only the scripts its text uses.
+
+**Your own fonts stay yours.** Font files you add are kept in this browser and
+shown only on your pages; installed fonts are used by name. Themes and packs
+remember just the name, from characters no export format can misread. Installed
+fonts are listed only from the extension's own page, so a website is never the
+one asking.
 
 **Custom mode lives on the page.** A popup closes on the first click outside it,
 so editing happens in a floating panel that stays through scrolling, clicks, and

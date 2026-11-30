@@ -854,6 +854,7 @@ class Panel {
             value,
             none: "From theme",
             group: "all",
+            fail: (message) => this.say(message, true),
             attempt: (family) => {
               const draft = this.ruleNow();
               const values = { ...draft.values };

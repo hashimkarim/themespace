@@ -1,17 +1,32 @@
 "use client";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { Check, ChevronDown, Search } from "lucide-react";
-import { fontCatalog, type FontCategory } from "@/lib/theme";
+import { Check, ChevronDown, Search, X } from "lucide-react";
+import {
+  fontCatalog,
+  isFamily,
+  isOwnFont,
+  languages,
+  type FontCategory,
+} from "@/lib/theme";
 import { fontVariable } from "@/lib/preferences";
+import {
+  addFonts,
+  canListInstalled,
+  deleteFont,
+  listInstalled,
+  useOwnFonts,
+} from "./use-own-fonts";
 
-export const fontCategories: [id: FontCategory | "all", label: string][] = [
+type Group = FontCategory | "all" | "own";
+export const fontCategories: [id: Group, label: string][] = [
   ["all", "All"],
   ["sans", "Sans"],
   ["serif", "Serif"],
   ["display", "Display"],
-  ["hand", "Handwriting"],
+  ["hand", "Script"],
   ["mono", "Mono"],
+  ["own", "Yours"],
 ];
 const RECENT = "themespace:recent-fonts";
 const readRecent = () => {
@@ -47,26 +62,50 @@ export function FontPicker({
   const id = useId();
   const [open, setOpen] = useState(false),
     [query, setQuery] = useState(""),
-    [group, setGroup] = useState(category),
+    [group, setGroup] = useState<Group>(category),
+    [script, setScript] = useState(""),
+    [problem, setProblem] = useState(""),
     [cursor, setCursor] = useState(0),
     [recent, setRecent] = useState<string[]>([]);
   const list = useRef<HTMLDivElement>(null);
+  const files = useRef<HTMLInputElement>(null);
+  const own = useOwnFonts();
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const match = fontCatalog.filter(
-      (f) =>
-        (q || group === "all" || f.category === group) &&
-        `${f.name} ${fontLabel(f.name)}`.toLowerCase().includes(q),
-    );
-    const first = q
-      ? []
-      : recent.flatMap((n) => match.find((f) => f.name === n) ?? []);
+    const shipped = fontCatalog
+      .filter(
+        (f) =>
+          (q || group === "all" || f.category === group) &&
+          (!script || f.scripts.some(([s]) => s === script)),
+      )
+      .map((f) => f.name);
+    const theirs =
+      group === "own" || q || group === "all"
+        ? [...new Set([...own.added, ...own.installed])]
+        : [];
+    const match = [
+      ...(group === "all" && !q ? own.added : theirs),
+      ...shipped,
+    ].filter((name) => `${name} ${fontLabel(name)}`.toLowerCase().includes(q));
+    const first = q ? [] : recent.filter((name) => match.includes(name));
+    // Any installed font works by name, even where the browser can't list them.
+    const typed = query.trim();
+    const exact = match.some((name) => name.toLowerCase() === q);
     return [
-      ...(q ? [] : [undefined]),
-      ...first.map((f) => f.name),
-      ...match.filter((f) => !first.includes(f)).map((f) => f.name),
+      ...(q || group === "own" ? [] : [undefined]),
+      ...first,
+      ...match.filter((name) => !first.includes(name)),
+      ...(q && !exact && isFamily(typed) && isOwnFont(typed) ? [typed] : []),
     ];
-  }, [query, group, recent]);
+  }, [query, group, script, recent, own]);
+  const attempt = (work: () => Promise<unknown>) => {
+    setProblem("");
+    work().catch((cause: unknown) =>
+      setProblem(
+        cause instanceof Error ? cause.message : "That didn't work. Try again.",
+      ),
+    );
+  };
   useEffect(() => {
     if (open)
       list.current
@@ -92,6 +131,7 @@ export function FontPicker({
           setQuery("");
           setGroup(category);
           setCursor(0);
+          setProblem("");
         }
         setOpen(next);
       }}
@@ -163,6 +203,23 @@ export function FontPicker({
               </button>
             ))}
           </div>
+          <select
+            hidden={group === "own" && !query}
+            className="font-language"
+            aria-label="Language"
+            value={script}
+            onChange={(e) => {
+              setScript(e.target.value);
+              setCursor(0);
+            }}
+          >
+            <option value="">Any language</option>
+            {languages.map(([key, text]) => (
+              <option key={key} value={key}>
+                {text}
+              </option>
+            ))}
+          </select>
           <div
             ref={list}
             id={`${id}-list`}
@@ -172,7 +229,7 @@ export function FontPicker({
           >
             {rows.map((name, i) => (
               <button
-                key={name ?? "none"}
+                key={`${name ?? ""}:${i}`}
                 id={`${id}-${i}`}
                 type="button"
                 role="option"
@@ -188,10 +245,77 @@ export function FontPicker({
                   {name ? fontLabel(name) : none}
                 </span>
                 {value === name && <Check size={14} />}
+                {name &&
+                  query &&
+                  isOwnFont(name) &&
+                  !own.added.includes(name) &&
+                  !own.installed.includes(name) && (
+                    <small className="muted">If installed</small>
+                  )}
               </button>
             ))}
-            {!rows.length && <p className="small muted">No fonts match.</p>}
+            {!rows.length && (
+              <p className="small muted">
+                {group === "own" && !query
+                  ? "Add font files, or type the name of one that's installed."
+                  : "No fonts match."}
+              </p>
+            )}
           </div>
+          {problem && (
+            <p className="error-text small" role="alert">
+              {problem}
+            </p>
+          )}
+          {group === "own" && (
+            <div className="font-own">
+              <input
+                ref={files}
+                type="file"
+                hidden
+                multiple
+                accept=".woff2,.woff,.ttf,.otf"
+                aria-label="Font files"
+                onChange={(e) => {
+                  const chosen = [...(e.target.files ?? [])];
+                  e.target.value = "";
+                  if (chosen.length) attempt(() => addFonts(chosen));
+                }}
+              />
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => files.current?.click()}
+              >
+                Add font files
+              </button>
+              {canListInstalled() && (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => attempt(listInstalled)}
+                >
+                  Show installed
+                </button>
+              )}
+              {own.added.map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  className="font-remove"
+                  aria-label={`Remove ${name}`}
+                  onClick={() => attempt(() => deleteFont(name))}
+                >
+                  <X size={12} />
+                  {name}
+                </button>
+              ))}
+              <p className="small muted">
+                Added fonts stay in this browser. Themes only remember their
+                names.
+              </p>
+            </div>
+          )}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

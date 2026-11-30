@@ -1,6 +1,7 @@
 import {
   allFonts,
   fontRoles,
+  isFamily,
   parseFamilies,
   slugify,
   type FontFamilies,
@@ -171,8 +172,7 @@ export function parseFontChoice(raw: unknown): FontChoice {
   const multi: FontFamilies = {};
   for (const role of fontRoles) {
     const family = given[role];
-    if (typeof family === "string" && allFonts.includes(family))
-      multi[role] = family;
+    if (isFamily(family)) multi[role] = family;
   }
   let pack: FontPack | undefined;
   try {
@@ -180,10 +180,7 @@ export function parseFontChoice(raw: unknown): FontChoice {
   } catch {
     /* an unreadable pack counts as none */
   }
-  const single =
-    typeof p.single === "string" && allFonts.includes(p.single)
-      ? p.single
-      : undefined;
+  const single = isFamily(p.single) ? p.single : undefined;
   return {
     mode:
       p.mode === "single" || p.mode === "multi" || p.mode === "pack"

@@ -87,9 +87,9 @@ export function readPreferences(
 /** A family as CSS. Faces are declared in app/typefaces.css and load on first use. */
 export const fontVariable = (name: string) =>
   name === "Geist"
-    ? "var(--font-geist-sans)"
+    ? `var(--font-geist-sans),"Geist"`
     : name === "Geist Mono"
-      ? "var(--font-geist-mono)"
+      ? `var(--font-geist-mono),"Geist Mono"`
       : /^(system-ui|ui-)/.test(name)
         ? name
         : `"${name}"`;

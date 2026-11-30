@@ -1343,6 +1343,9 @@ if (!window.__themespaceCompanion) {
         } else if (message.type === "ts:rules") {
           engine.setOverrides(message.rules);
           reply(engine.getStatus());
+        } else if (message.type === "ts:own-font") {
+          fonts.changed(message.family);
+          reply(engine.getStatus());
         } else if (message.type === "ts:fonts") {
           showFonts(message.fonts, message.asked);
           reply(engine.getStatus());

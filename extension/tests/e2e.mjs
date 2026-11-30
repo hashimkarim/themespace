@@ -2,7 +2,7 @@
 // Usage: npm run build && node tests/e2e.mjs [path-to-chromium]
 import { chromium } from "playwright-core";
 import { createServer } from "node:http";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -870,7 +870,7 @@ try {
     const source = (name) => ui.getByRole("group", { name: "Fonts come from" }).getByRole("button", { name, exact: true });
     const pickFont = async (field, name) => {
       await ui.getByRole("button", { name: `${field} font`, exact: true }).click();
-      await ui.getByRole("combobox").pressSequentially(name);
+      await ui.getByRole("combobox", { name: /Search fonts/ }).pressSequentially(name);
       await ui.keyboard.press("Enter");
       await ui.locator(".fb").waitFor({ state: "detached" });
     };
@@ -879,12 +879,12 @@ try {
     await ui.getByLabel("One font for everything").check();
     // Looking previews on the page; Escape leaves nothing behind.
     await ui.getByRole("button", { name: "Everything font" }).click();
-    await ui.getByRole("combobox").waitFor();
+    await ui.getByRole("combobox", { name: /Search fonts/ }).waitFor();
     await ui.waitForTimeout(500);
     const inView = await ui.evaluate(() => [...document.fonts].length);
     assert.ok(inView > 3 && inView < 60, `only rows in view load a face: ${inView}`);
     await ui.screenshot({ path: join(shots, "8-font-browser.png") });
-    await ui.getByRole("combobox").pressSequentially("Playfair");
+    await ui.getByRole("combobox", { name: /Search fonts/ }).pressSequentially("Playfair");
     await ui.waitForTimeout(150);
     await ui.keyboard.press("ArrowDown");
     await ui.keyboard.press("ArrowUp");
@@ -963,6 +963,73 @@ try {
     await ui.close();
     await tab.close();
   });
+  await check("other scripts load only when used; a person's own fonts stay with them", async () => {
+    const tab = await context.newPage();
+    const url = `http://127.0.0.1:${port}/fonts`;
+    await tab.goto(url);
+    const id4 = await popup.evaluate(async (u) => (await chrome.tabs.query({ url: u })).at(0).id, url);
+    const faces = () =>
+      tab.evaluate(() => [...document.fonts].map((f) => `${f.family.replace(/"/g, "")} ${f.unicodeRange.split(",")[0]}`));
+    await call({ type: "set-fonts", tabId: id4, fonts: { mode: "single", single: "Inter", multi: {} } });
+    await tab.waitForFunction(() => [...document.fonts].some((f) => f.status === "loaded"));
+    assert.deepEqual(await faces(), ["ThemeSpace Inter U+0-FF"], "Latin text loads Latin alone");
+    const width = (text) => tab.evaluate(async (text) => {
+      document.getElementById("more").innerHTML = `<p><span id=late>${text}</span></p>`;
+      await new Promise((r) => setTimeout(r, 700));
+      const el = document.getElementById("late");
+      const ours = el.getBoundingClientRect().width;
+      el.removeAttribute("data-ts-font");
+      const stack = `font-family:system-ui,sans-serif!important`;
+      el.style.cssText = stack;
+      return [ours, el.getBoundingClientRect().width];
+    }, text);
+    for (const [text, first] of [["Съешь ещё этих мягких булок", "U+301"], ["Ξεσκεπάζω την ψυχοφθόρα", "U+370-377"]]) {
+      const [ours, system] = await width(text);
+      assert.ok((await faces()).some((f) => f === `ThemeSpace Inter ${first}`), `${text}: ${await faces()}`);
+      assert.notEqual(ours, system, `${text} renders in Inter`);
+    }
+    assert.ok(!(await faces()).some((f) => /U\+(1EA0|102)/.test(f)), "scripts nobody uses aren't loaded");
+
+    const ui = await context.newPage();
+    await ui.setViewportSize({ width: 360, height: 600 });
+    await ui.goto(`chrome-extension://${id}/popup.html?tab=${id4}`);
+    await ui.getByRole("tab", { name: "Fonts" }).click();
+    const open = () => ui.getByRole("button", { name: "Everything font" }).click();
+    await open();
+    await ui.getByLabel("Language").focus();
+    await ui.keyboard.type("Thai");
+    await ui.getByRole("option", { name: "Sarabun" }).waitFor();
+    assert.equal(await ui.getByRole("option", { name: "Rubik", exact: true }).count(), 0);
+    await ui.keyboard.press("Home");
+    await ui.getByRole("button", { name: "Yours", exact: true }).click();
+    const woff = await readFile(join(root, "dist/chrome/fonts/press-start-2p-latin-400-normal.woff2"));
+    const add = async (name, buffer) => {
+      const [chooser] = await Promise.all([ui.waitForEvent("filechooser"), ui.getByRole("button", { name: "Add font files" }).click()]);
+      await chooser.setFiles({ name, mimeType: "font/woff2", buffer });
+    };
+    await add("Fake-Bold.woff2", Buffer.from("not a font"));
+    await ui.getByText(/can't read that font/).waitFor();
+    await add("Corner_Store-Bold.woff2", woff);
+    await ui.getByRole("option", { name: "Corner Store" }).waitFor();
+    await ui.screenshot({ path: join(shots, "8-own-fonts.png") });
+    await ui.getByRole("option", { name: "Corner Store" }).click();
+    await tab.waitForFunction(() => [...document.fonts].some((f) => f.family.includes("Corner Store") && f.status === "loaded" && f.weight === "700"));
+    assert.match(await tab.evaluate(() => getComputedStyle(document.getElementById("b")).fontFamily), /Corner Store/);
+    await open();
+    await ui.getByRole("combobox", { name: /Search fonts/ }).pressSequentially("Some Installed Font");
+    await ui.getByText("If installed").waitFor();
+    await ui.keyboard.press("Enter");
+    await tab.waitForFunction(() => /"Some Installed Font"/.test(getComputedStyle(document.getElementById("b")).fontFamily));
+    await open();
+    await ui.getByRole("button", { name: "Yours", exact: true }).click();
+    await ui.getByRole("button", { name: "Remove Corner Store" }).click();
+    await ui.getByRole("option", { name: "Corner Store" }).waitFor({ state: "detached" });
+    assert.deepEqual(await call({ type: "own-fonts" }), []);
+    await assert.rejects(call({ type: "font-file", file: "../manifest.json" }), /Unknown font/);
+    await call({ type: "set-fonts", fonts: { mode: "sync", multi: {} } });
+    await ui.close();
+    await tab.close();
+  });
   await check("custom mode: floats, survives the page, edits live, and stays out of the theme", async () => {
     const tab = await context.newPage();
     // The strict-CSP page, made tall, with a hotkey, hostile CSS, and a click counter.
@@ -1033,7 +1100,7 @@ try {
     await panel.getByRole("button", { name: "Headings font" }).click();
     await tab.keyboard.type("Rubi");
     await tab.waitForTimeout(6000);
-    assert.equal(await panel.getByRole("combobox").inputValue(), "Rubi", "a refresh doesn't pull the list away");
+    assert.equal(await panel.getByRole("combobox", { name: /Search fonts/ }).inputValue(), "Rubi", "a refresh doesn't pull the list away");
     await tab.screenshot({ path: join(shots, "9-custom-browser.png") });
     assert.equal(await tab.evaluate(() => window.keys), 0, "typing a font name doesn't reach the page");
     await tab.keyboard.press("Enter");

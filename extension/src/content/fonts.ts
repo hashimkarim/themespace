@@ -38,10 +38,12 @@ export class FontLayer {
         const added = records.flatMap((r) =>
           [...r.addedNodes].filter((n): n is Element => n instanceof Element),
         );
-        if (added.length)
-          this.without(() => {
-            for (const el of added) if (el.isConnected) this.labelTree(el);
-          });
+        if (!added.length) return;
+        this.without(() => {
+          for (const el of added) if (el.isConnected) this.labelTree(el);
+        });
+        // New text can be in a script the page hadn't used.
+        this.load(added.map((el) => el.textContent ?? "").join(""));
       });
       for (const root of this.roots) this.observe(root);
     }
@@ -54,14 +56,28 @@ export class FontLayer {
       .join("");
     this.sheet.replaceSync(this.css);
     for (const root of this.roots) this.adopt(root);
-    for (const family of new Set(Object.values(families)))
-      void this.faces.load(family);
+    this.families = [...new Set(Object.values(families))];
+    this.load(
+      [...this.roots]
+        .map((root) => ("body" in root ? root.body : root)?.textContent ?? "")
+        .join(""),
+    );
+  }
+  private families: string[] = [];
+  private load(text: string) {
+    for (const family of this.families) void this.faces.load(family, text);
+  }
+  /** Added or removed files of the person's own fonts. */
+  changed(family: string) {
+    this.faces.forget(family);
+    if (this.families.includes(family)) void this.faces.load(family);
   }
 
   clear() {
     this.observer?.disconnect();
     this.observer = null;
     this.css = "";
+    this.families = [];
     this.sheet.replaceSync("");
     for (const root of this.roots) {
       root.adoptedStyleSheets = root.adoptedStyleSheets.filter(

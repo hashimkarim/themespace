@@ -69,7 +69,19 @@
     ["Wix Madefor Text","-variable/wix-madefor-text","5.3.0"],
     ["Gabarito","-variable/gabarito","5.3.0"],
     ["Afacad","-variable/afacad","5.3.0"],
-    ["Reddit Sans","-variable/reddit-sans","5.3.0"]
+    ["Reddit Sans","-variable/reddit-sans","5.3.0"],
+    ["Noto Sans Arabic","-variable/noto-sans-arabic","5.3.0"],
+    ["Vazirmatn","-variable/vazirmatn","5.3.0"],
+    ["Cairo","-variable/cairo","5.3.0"],
+    ["Heebo","-variable/heebo","5.3.0"],
+    ["Noto Sans Thai","-variable/noto-sans-thai","5.3.0"],
+    ["Sarabun","/sarabun","5.3.0"],
+    ["Noto Sans Devanagari","-variable/noto-sans-devanagari","5.3.0"],
+    ["Hind","/hind","5.3.0"],
+    ["Noto Sans Bengali","-variable/noto-sans-bengali","5.3.0"],
+    ["Noto Sans Tamil","-variable/noto-sans-tamil","5.3.0"],
+    ["Noto Sans Georgian","-variable/noto-sans-georgian","5.3.0"],
+    ["Noto Sans Armenian","-variable/noto-sans-armenian","5.3.0"]
   ],
   "serif": [
     ["Lora","-variable/lora","5.3.0"],

@@ -8423,10 +8423,10 @@ body {
 }
 .font-groups {
   display: flex;
-  gap: 2px;
+  justify-content: space-between;
 }
 .font-groups button {
-  padding: 4px 7px;
+  padding: 4px 5px;
   border-radius: 7px;
   color: var(--app-muted);
   font-size: 12px;
@@ -8472,4 +8472,38 @@ body {
 }
 .theme-scope :where(button, input, select, textarea) {
   font-family: var(--ts-font-ui, inherit);
+}
+.font-language {
+  padding: 6px 8px;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: var(--app-input);
+  color: inherit;
+  font-size: 12px;
+}
+.font-list button > small {
+  flex: none;
+  font: 12px var(--app-sans);
+}
+.font-own {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.font-own p {
+  margin: 0;
+  flex-basis: 100%;
+}
+.font-remove {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: var(--app-soft);
+  font-size: 12px;
+}
+.font-own .secondary-button {
+  flex: 1;
+  justify-content: center;
 }

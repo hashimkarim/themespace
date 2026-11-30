@@ -1,5 +1,4 @@
 import {
-  allFonts,
   fontRoleLabels,
   fontRoles,
   packFamilies,
@@ -12,10 +11,15 @@ import {
 } from "../../../web/lib/fonts";
 import {
   fontCatalog,
+  isFamily,
+  isOwnFont,
+  languages,
   slugify,
   type FontCategory,
   type Theme,
 } from "../../../web/lib/theme";
+import { checkFont, maxFontBytes } from "../../../web/lib/own-fonts";
+import type { BackgroundMessage } from "../shared/messages";
 import { Faces, faceStack } from "./faces";
 
 /** Everything about fonts, the same in the popup and in custom mode. */
@@ -37,13 +41,15 @@ export type FontsHost = {
   fail(message: string): void;
   resized(): void;
 };
-const categories: [FontCategory | "all", string][] = [
+type Group = FontCategory | "all" | "own";
+const categories: [Group, string][] = [
   ["all", "All"],
   ["sans", "Sans"],
   ["serif", "Serif"],
   ["display", "Display"],
   ["hand", "Script"],
   ["mono", "Mono"],
+  ["own", "Yours"],
 ];
 const names: Record<string, string> = {
   "system-ui": "System sans",
@@ -80,6 +86,21 @@ function button(className: string, text: string, run: () => void, label = "") {
   return el;
 }
 
+async function ask<T>(message: BackgroundMessage): Promise<T> {
+  const reply = await chrome.runtime.sendMessage(message);
+  if (!reply?.ok) throw new Error(reply?.error ?? "Something went wrong.");
+  return reply.value as T;
+}
+type LocalFonts = { queryLocalFonts?: () => Promise<{ family: string }[]> };
+/**
+ * Only on the extension's own pages: asking from the panel would ask for, and
+ * give the answer to, the website it's on.
+ */
+const listInstalled =
+  location.protocol.endsWith("-extension:") && "queryLocalFonts" in window
+    ? () => (window as LocalFonts).queryLocalFonts!()
+    : null;
+
 /** A searchable list of every font, each name set in its own face. */
 export class FontBrowser {
   readonly el = make("div", "fb");
@@ -88,7 +109,12 @@ export class FontBrowser {
   private list = make("div", "fb-list");
   private rows: (string | undefined)[] = [];
   private cursor = -1;
-  private group: FontCategory | "all" = "all";
+  private group: Group = "all";
+  private script = "";
+  private language = make("select", "fb-language");
+  private footer = make("div", "fb-own");
+  private added: string[] = [];
+  private installed: string[] = [];
   private recent: string[] = [];
   private trying: ReturnType<typeof setTimeout> | undefined;
   private seen = new IntersectionObserver(
@@ -107,7 +133,8 @@ export class FontBrowser {
       label: string;
       value?: string;
       none: string;
-      group: FontCategory | "all";
+      group: Group;
+      fail(message: string): void;
       /** Shown while looking; called with the starting font when leaving without choosing. */
       attempt(family?: string): void;
       pick(family?: string): void;
@@ -140,6 +167,16 @@ export class FontBrowser {
       this.chips.append(chip);
     }
     this.search.addEventListener("input", () => this.fill());
+    this.language.setAttribute("aria-label", "Language");
+    this.language.append(
+      new Option("Any language", ""),
+      ...languages.map(([id, text]) => new Option(text, id)),
+    );
+    this.language.addEventListener("change", (event) => {
+      if (!event.isTrusted) return;
+      this.script = this.language.value;
+      this.fill();
+    });
     this.el.addEventListener("keydown", (event) => {
       const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 7, PageUp: -7 }[
         event.key
@@ -159,16 +196,112 @@ export class FontBrowser {
         this.cancel();
       }
     });
-    this.el.append(top, this.search, this.chips, this.list);
+    this.el.append(
+      top,
+      this.search,
+      this.chips,
+      this.language,
+      this.list,
+      this.footer,
+    );
+  }
+  private attempt(work: Promise<unknown>) {
+    work.catch((error: Error) => this.options.fail(error.message));
+  }
+  /** Read what's on this device, then show it. */
+  private async own() {
+    this.added = await ask<string[]>({ type: "own-fonts" });
+    const { installedFonts } = await chrome.storage.local.get("installedFonts");
+    this.installed = Array.isArray(installedFonts)
+      ? installedFonts.filter(isFamily)
+      : [];
+  }
+  private async add(files: File[]) {
+    for (const file of files) {
+      if (file.size > maxFontBytes)
+        throw new Error("Choose font files under 10 MB.");
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      await checkFont(bytes.buffer);
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 0x8000)
+        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      this.faces.forget(
+        await ask<string>({ type: "add-font", name: file.name, data: btoa(binary) }),
+      );
+    }
+    await this.own();
+    this.fill();
+  }
+  private ownTools() {
+    this.footer.hidden = this.group !== "own" || !!this.search.value.trim();
+    if (this.footer.hidden) return this.footer.replaceChildren();
+    const files = make("input");
+    files.type = "file";
+    files.multiple = true;
+    files.hidden = true;
+    files.accept = ".woff2,.woff,.ttf,.otf";
+    files.setAttribute("aria-label", "Font files");
+    files.addEventListener("change", () => {
+      // Nobody but the person can put files in here.
+      if (files.files?.length)
+        this.attempt(this.add([...files.files]));
+    });
+    const bar = make("div", "fv-actions");
+    bar.append(button("fv-btn", "Add font files", () => files.click()));
+    if (listInstalled)
+      bar.append(
+        button("fv-btn", "Show installed", () =>
+          this.attempt(
+            listInstalled().then(async (found) => {
+              await chrome.storage.local.set({
+                installedFonts: [...new Set(found.map((f) => f.family))]
+                  .filter((f) => isFamily(f) && isOwnFont(f))
+                  .sort((a, b) => a.localeCompare(b)),
+              });
+              await this.own();
+              this.fill();
+            }),
+          ),
+        ),
+      );
+    const remove = make("div", "fb-remove");
+    for (const family of this.added)
+      remove.append(
+        button(
+          "",
+          `× ${family}`,
+          () =>
+            this.attempt(
+              ask({ type: "delete-font", family }).then(async () => {
+                this.faces.forget(family);
+                await this.own();
+                this.fill();
+              }),
+            ),
+          `Remove ${family}`,
+        ),
+      );
+    this.footer.replaceChildren(
+      bar,
+      files,
+      remove,
+      make(
+        "p",
+        "fv-note",
+        "Added fonts stay in this browser. Themes only remember their names.",
+      ),
+    );
   }
   async start() {
     const stored = (await chrome.storage.local.get("recentFonts"))
       .recentFonts as unknown;
     this.recent = Array.isArray(stored)
-      ? stored.filter((f): f is string => allFonts.includes(f as string))
+      ? stored.filter(isFamily)
       : [];
     this.fill();
     this.search.focus();
+    await this.own().catch(() => {});
+    if (this.added.length || this.installed.length) this.fill();
   }
   private fill() {
     const q = this.search.value.trim().toLowerCase();
@@ -177,18 +310,38 @@ export class FontBrowser {
         "aria-pressed",
         String(!q && (chip as HTMLElement).dataset.group === this.group),
       );
-    const match = fontCatalog
-      .filter(
-        (f) =>
-          (q || this.group === "all" || f.category === this.group) &&
-          `${f.name} ${fontName(f.name)}`.toLowerCase().includes(q),
-      )
-      .map((f) => f.name);
+    const own =
+      this.group === "own" || q
+        ? [...new Set([...this.added, ...this.installed])]
+        : this.group === "all"
+          ? this.added
+          : [];
+    const match = [
+      ...own,
+      ...fontCatalog
+        .filter(
+          (f) =>
+            (q || this.group === "all" || f.category === this.group) &&
+            (!this.script || f.scripts.some(([s]) => s === this.script)),
+        )
+        .map((f) => f.name),
+    ].filter((f) => `${f} ${fontName(f)}`.toLowerCase().includes(q));
+    const typed = this.search.value.trim();
+    const guess =
+      q &&
+      isFamily(typed) &&
+      isOwnFont(typed) &&
+      !match.some((f) => f.toLowerCase() === q)
+        ? [typed]
+        : [];
+    this.language.hidden = this.group === "own" && !q;
+    this.ownTools();
     const first = q ? [] : this.recent.filter((f) => match.includes(f));
     this.rows = [
-      ...(q ? [] : [undefined]),
+      ...(q || this.group === "own" ? [] : [undefined]),
       ...first,
       ...match.filter((f) => !first.includes(f)),
+      ...guess,
     ];
     this.seen.disconnect();
     this.list.replaceChildren(
@@ -212,6 +365,9 @@ export class FontBrowser {
           this.seen.observe(row);
         }
         row.append(text);
+        // Any installed font works by name, even where it can't be listed.
+        if (family && guess[0] === family)
+          row.append(make("small", "", "If installed"));
         if (family === this.options.value) row.append(make("i", "", "✓"));
         row.addEventListener("pointermove", () => {
           if (this.cursor !== i) this.move(i, false);
@@ -220,7 +376,15 @@ export class FontBrowser {
       }),
     );
     if (!this.rows.length)
-      this.list.append(make("p", "fv-note", "No fonts match."));
+      this.list.append(
+        make(
+          "p",
+          "fv-note",
+          this.group === "own" && !q
+            ? "Add font files, or type the name of one that's installed."
+            : "No fonts match.",
+        ),
+      );
     this.cursor = -1;
     const at = q ? 0 : this.rows.indexOf(this.options.value);
     if (this.rows.length) this.move(Math.max(0, at), true, false);
@@ -379,6 +543,7 @@ export class FontsView {
       value,
       none,
       group,
+      fail: (message) => this.host.fail(message),
       attempt: (family) => this.run(this.host.attempt(attempt(family))),
       pick: (family) => {
         this.browser = null;
@@ -764,10 +929,15 @@ export const fontUiCss = `
 .fb{display:flex;flex-direction:column;gap:8px;min-height:0;height:100%}
 .fb-top{flex:none;display:flex;align-items:center;gap:4px;margin-left:-8px}.fb-top strong{font-weight:600}
 .fb-search{flex:none;width:100%!important;padding:8px 12px!important;border:1px solid var(--line);border-radius:10px;background:var(--soft);font:inherit;color:inherit}
-.fb-chips{flex:none;display:flex;margin:0 -4px}.fb-chips button{border:0;border-radius:7px;padding:4px 7px;background:none;color:var(--muted);font-size:12px}
+.fb-chips{flex:none;display:flex;margin:0 -4px}.fb-chips button{border:0;border-radius:7px;padding:4px 6px;background:none;color:var(--muted);font-size:12px}
 .fb-chips button[aria-pressed=true]{background:var(--soft);color:var(--text)}
 .fb-list{flex:1;min-height:160px;margin:0 -8px;overflow:auto;overscroll-behavior:contain}
 .fb-row{display:flex;align-items:center;gap:8px;width:100%;height:38px;padding:0 8px;border:0;border-radius:8px;background:none;text-align:left}
 .fb-row span{flex:1;min-width:0;font-size:17px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fb-row:not([data-font]) span{font-size:13px;color:var(--muted)}
+.fb-row small{flex:none;color:var(--muted);font-size:12px}
+.fb-language{flex:none;padding:6px 8px;border:0;border-radius:8px;background:var(--soft);font:inherit;font-size:12px;color:inherit}
+.fb-language[hidden]{display:none}
+.fb-own{flex:none;display:flex;flex-direction:column;gap:8px}.fb-own[hidden]{display:none}.fb-own .fv-btn{flex:1}
+.fb-remove{display:flex;flex-wrap:wrap;gap:4px}.fb-remove button{border:0;border-radius:7px;padding:4px 8px;background:var(--soft);font-size:12px}
 .fb-row i{font-style:normal;color:var(--accent)}.fb-row[data-cursor]{background:var(--line)}
 `;

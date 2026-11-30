@@ -1,5 +1,5 @@
 import { faceStack } from "../ui/faces";
-import { allFonts } from "../../../web/lib/fonts";
+import { isFamily } from "../../../web/lib/theme";
 import { resolve, type Appearance, type Theme } from "../../../web/lib/theme";
 
 /** The theme values a person can edit, in the order the panel lists them. */
@@ -69,7 +69,7 @@ export function validValue(
   if (prop === "size") return range(value, 6, 120);
   if (prop === "padding") return range(value, 0, 100);
   if (prop === "weight") return /^[1-9]00$/.test(value);
-  if (prop === "font") return allFonts.includes(value);
+  if (prop === "font") return isFamily(value);
   return value === "yes";
 }
 /** A selector only: nothing that could end the rule and start another. */

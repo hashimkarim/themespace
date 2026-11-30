@@ -8,7 +8,9 @@ import {
   starterPacks,
 } from "../lib/fonts";
 import { existsSync, readFileSync } from "node:fs";
-import { fontCatalog } from "../lib/theme";
+import { fontCatalog, isFamily, scriptFile } from "../lib/theme";
+import { describeFontFile, isFontFile } from "../lib/own-fonts";
+import { cssVariables } from "../lib/exporters";
 import { planSync } from "../lib/library";
 import {
   defaultPreferences,
@@ -75,7 +77,7 @@ test("font choices resolve by mode and only name known families", () => {
     "Rubik",
   );
   assert.deepEqual(
-    resolveFonts(parseFontChoice({ mode: "single", single: "x" }), theme),
+    resolveFonts(parseFontChoice({ mode: "single", single: "x}" }), theme),
     {},
   );
 });
@@ -152,7 +154,15 @@ test("the catalog is safe to put in CSS, complete on disk, and licensed", () => 
     fontCatalog.length,
   );
   const css = readFileSync("app/typefaces.css", "utf8");
-  for (const { name, files } of fontCatalog) {
+  for (const { name, files, scripts } of fontCatalog) {
+    for (const [script, range] of scripts) {
+      assert.match(range, /^U\+[0-9A-F]/);
+      for (const [file] of files) {
+        const twin = scriptFile(file, script);
+        assert.ok(existsSync(`public/typefaces/${twin}`), twin);
+        assert.ok(css.includes(`url("/typefaces/${twin}")`), twin);
+      }
+    }
     assert.match(name, /^[A-Za-z0-9][A-Za-z0-9 -]*$/);
     for (const [file, weight] of files) {
       assert.match(file, /^[a-z0-9-]+\.woff2$/);
@@ -169,10 +179,46 @@ test("the catalog is safe to put in CSS, complete on disk, and licensed", () => 
   }
 });
 
-test("a theme from a newer ThemeSpace keeps everything but the unknown font", () => {
+test("a font of one's own keeps its name, and no name can break out of it", () => {
   const theme = parseTheme({
     ...structuredClone(presets[0]),
     fonts: { body: "Font From The Future", mono: "Fira Code" },
   });
-  assert.deepEqual(theme.fonts, { mono: "Fira Code" });
+  assert.deepEqual(theme.fonts, {
+    body: "Font From The Future",
+    mono: "Fira Code",
+  });
+  assert.equal(
+    cssVariables(theme, "dark")["--ts-font-sans"],
+    '"Font From The Future", system-ui, sans-serif',
+  );
+  for (const name of ["游ゴシック", "M+ 1p", "Segoe UI Variable", "PT_Sans.v2"])
+    assert.ok(isFamily(name), name);
+  for (const name of ['a"b', "a'b", "a;b", "a\\b", "a}b", "a/*b", "a<b", "a&b", "a\nb", "a,b", " a", "a ", "", "a:b", "$a", "a`b", "x".repeat(61)]) {
+    assert.ok(!isFamily(name), JSON.stringify(name));
+    assert.throws(() =>
+      parseTheme({ ...structuredClone(presets[0]), fonts: { body: name } }),
+    );
+  }
+});
+
+test("font files say what they are, whatever they're called", () => {
+  for (const [file, family, weight, style] of [
+    ["FooSans-Regular.ttf", "FooSans", "400", "normal"],
+    ["Foo_Sans-SemiBoldItalic.woff2", "Foo Sans", "600", "italic"],
+    ["Foo Sans ExtraLight.otf", "Foo Sans", "200", "normal"],
+    ["FooSans-VariableFont_wght.ttf", "FooSans", "100 900", "normal"],
+    ["FooSans[wght].ttf", "FooSans", "100 900", "normal"],
+    ["FooBold.ttf", "Foo", "700", "normal"],
+    ["Bold.ttf", "My font", "700", "normal"],
+    ["x'};evil{.woff", "x evil", "400", "normal"],
+  ]) {
+    const face = describeFontFile(file);
+    assert.deepEqual([face.family, face.weight, face.style], [family, weight, style], file);
+    assert.ok(isFamily(face.family), file);
+  }
+  const bytes = (...b: number[]) => new Uint8Array(b).buffer;
+  assert.ok(isFontFile(bytes(0, 1, 0, 0)));
+  assert.ok(isFontFile(new TextEncoder().encode("wOF2....").buffer as ArrayBuffer));
+  assert.ok(!isFontFile(new TextEncoder().encode("<svg").buffer as ArrayBuffer));
 });

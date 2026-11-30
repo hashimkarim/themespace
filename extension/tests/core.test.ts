@@ -460,7 +460,7 @@ test("override rules can only style, and generate plain CSS", () => {
     { ...rule, values: { color: "red;}*{color:blue" } },
     { ...rule, values: { color: "url(//x)" } },
     { ...rule, values: { background: "@constructor" } },
-    { ...rule, values: { font: "Evil" } },
+    { ...rule, values: { font: "Evil\"; } * { color: red" } },
     { ...rule, values: { radius: "8px;x" } },
     null,
   ])

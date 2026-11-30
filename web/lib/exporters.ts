@@ -44,36 +44,27 @@ const syntax = (c: Resolved) => ({
 });
 const comment = (theme: Theme) =>
   `/* ${clean(theme.name)} by ${clean(theme.author)} · Generated with ThemeSpace ${generatorVersion} */\n`;
+/** A family with fallbacks. The system's own families only work unquoted. */
+const stack = (family: string, fallback = "system-ui, sans-serif") =>
+  ({
+    "system-ui": "system-ui, sans-serif",
+    "ui-serif": "ui-serif, serif",
+    "ui-monospace": "ui-monospace, monospace",
+  })[family] ?? `"${family}", ${fallback}`;
 export function cssVariables(theme: Theme, mode: Appearance) {
   const c = resolve(theme, mode);
   return {
     ...Object.fromEntries(
       Object.entries(c).map(([key, value]) => [`--ts-${kebab(key)}`, value]),
     ),
-    ...(theme.fonts.body
-      ? {
-          "--ts-font-sans":
-            ["system-ui", "ui-serif"].includes(theme.fonts.body)
-              ? `${theme.fonts.body}, ${theme.fonts.body === "ui-serif" ? "serif" : "sans-serif"}`
-              : `"${theme.fonts.body}", system-ui, sans-serif`,
-        }
-      : {}),
+    ...(theme.fonts.body ? { "--ts-font-sans": stack(theme.fonts.body) } : {}),
     ...(theme.fonts.mono
-      ? {
-          "--ts-font-mono":
-            theme.fonts.mono === "ui-monospace"
-              ? "ui-monospace, monospace"
-              : `"${theme.fonts.mono}", ui-monospace, monospace`,
-        }
+      ? { "--ts-font-mono": stack(theme.fonts.mono, "ui-monospace, monospace") }
       : {}),
     ...(theme.fonts.heading
-      ? {
-          "--ts-font-heading": `"${theme.fonts.heading}", system-ui, sans-serif`,
-        }
+      ? { "--ts-font-heading": stack(theme.fonts.heading) }
       : {}),
-    ...(theme.fonts.ui
-      ? { "--ts-font-ui": `"${theme.fonts.ui}", system-ui, sans-serif` }
-      : {}),
+    ...(theme.fonts.ui ? { "--ts-font-ui": stack(theme.fonts.ui) } : {}),
     "--ts-font-size": `${theme.style.size}px`,
     "--ts-radius": `${theme.style.radius}px`,
     "--ts-spacing": `${theme.style.spacing}px`,
@@ -1025,7 +1016,7 @@ export function generateTarget(source: Theme, targetId: string): ThemeFile[] {
       "style.css",
       comment(theme) +
         `@import "./colors-${theme.defaultAppearance}.css";\n\n` +
-        `* {\n${theme.fonts.body ? `  font-family: "${theme.fonts.body}", sans-serif;\n` : ""}  font-size: ${theme.style.size}px;\n}\n\n` +
+        `* {\n${theme.fonts.body ? `  font-family: ${stack(theme.fonts.body)};\n` : ""}  font-size: ${theme.style.size}px;\n}\n\n` +
         `window#waybar {\n  background: @surface;\n  color: @foreground;\n  border-bottom: 1px solid @border;\n}\n\n` +
         `#workspaces button {\n  padding: 0 ${theme.style.spacing * 2}px;\n  border-radius: ${Math.min(12, theme.style.radius)}px;\n  color: @muted;\n}\n\n` +
         `#workspaces button.active {\n  background: @accent-fill;\n  color: @accent-foreground;\n}\n\n` +

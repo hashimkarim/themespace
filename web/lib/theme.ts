@@ -1,4 +1,4 @@
-import { catalog } from "./font-catalog.js";
+import { catalog, ranges, scripts } from "./font-catalog.js";
 
 export type Appearance = "dark" | "light";
 export const baseRoles = [
@@ -49,17 +49,41 @@ export type CatalogFont = {
   category: FontCategory;
   /** File and the weight or weight range it covers. */
   files: [file: string, weight: string][];
+  /** Each script it can write. Every file has a twin per script. */
+  scripts: [script: string, range: string][];
 };
+/** The file holding one script of a family, from the Latin file's name. */
+export const scriptFile = (file: string, script: string) =>
+  file.replace("-latin-", `-${script}-`);
+/** Languages to look for a font by, and the script they need. */
+export const languages: [script: string, label: string][] = [
+  ["latin-ext", "Central European"],
+  ["vietnamese", "Vietnamese"],
+  ["cyrillic", "Cyrillic"],
+  ["greek", "Greek"],
+  ["arabic", "Arabic"],
+  ["hebrew", "Hebrew"],
+  ["devanagari", "Devanagari"],
+  ["bengali", "Bengali"],
+  ["tamil", "Tamil"],
+  ["thai", "Thai"],
+  ["georgian", "Georgian"],
+  ["armenian", "Armenian"],
+];
 /** The shipped families, then the stacks every device already has. */
 export const fontCatalog: CatalogFont[] = [
   ...catalog.map(([name, category, ...files]) => ({
     name,
     category: category as FontCategory,
     files: files as CatalogFont["files"],
+    scripts: scripts[name].split(" ").map((s): [string, string] => {
+      const [script, range] = s.split(".");
+      return [script, ranges[+range]];
+    }),
   })),
-  { name: "system-ui", category: "sans", files: [] },
-  { name: "ui-serif", category: "serif", files: [] },
-  { name: "ui-monospace", category: "mono", files: [] },
+  { name: "system-ui", category: "sans", files: [], scripts: [] },
+  { name: "ui-serif", category: "serif", files: [], scripts: [] },
+  { name: "ui-monospace", category: "mono", files: [], scripts: [] },
 ];
 export const fontOptions = fontCatalog
   .filter((f) => f.category !== "mono")
@@ -67,9 +91,18 @@ export const fontOptions = fontCatalog
 export const monoOptions = fontCatalog
   .filter((f) => f.category === "mono")
   .map((f) => f.name);
-/** Every family ThemeSpace ships; nothing else ever reaches CSS. */
+/** Every family ThemeSpace ships. */
 export const allFonts = [...fontOptions, ...monoOptions];
-const plainName = /^[A-Za-z0-9][A-Za-z0-9 -]{0,39}$/;
+const shipped = new Set(allFonts);
+/**
+ * A name that's safe in CSS, HTML, XML, JSON, and every config format an
+ * export writes: no quote, bracket, slash, or separator can appear in it.
+ */
+const safeName = /^[\p{L}\p{N}](?:[\p{L}\p{N}\p{M} ._+-]{0,58}[\p{L}\p{N}\p{M}+])?$/u;
+export const isFamily = (value: unknown): value is string =>
+  typeof value === "string" && safeName.test(value);
+/** A font of the person's own: added to their browser, or installed. */
+export const isOwnFont = (family: string) => !shipped.has(family);
 /** Reads families by role, accepting the older single `sans` family. */
 export function parseFamilies(raw: unknown): FontFamilies {
   const p = (raw && typeof raw === "object" ? raw : {}) as Record<
@@ -80,11 +113,9 @@ export function parseFamilies(raw: unknown): FontFamilies {
   for (const role of fontRoles) {
     const family = p[role] ?? (role === "body" ? p.sans : undefined);
     if (family === undefined || family === null) continue;
-    if (typeof family !== "string" || !plainName.test(family))
-      throw new Error("Choose a supported font family.");
-    // A newer ThemeSpace may know more families. Losing one font beats
-    // refusing the whole theme.
-    if (!allFonts.includes(family)) continue;
+    // A name we don't ship is a font of someone's own, or one from a newer
+    // ThemeSpace. It shows where it's available, and a system font elsewhere.
+    if (!isFamily(family)) throw new Error("Choose a supported font family.");
     out[role] = family;
   }
   return out;

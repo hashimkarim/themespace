@@ -3,6 +3,7 @@ import {
   parseTheme,
   presets,
   resolve,
+  scriptFile,
   type Appearance,
   type Theme,
 } from "../../web/lib/theme";
@@ -22,6 +23,12 @@ import {
   type Changed,
   type Resolution,
 } from "./sync";
+import {
+  addFontFile,
+  facesOf,
+  listFonts,
+  removeFont,
+} from "../../web/lib/own-fonts";
 import { parseRules, type OverrideRule } from "./core/overrides";
 import {
   earlyPaint,
@@ -625,6 +632,28 @@ async function studioChanged(theme: Theme) {
   await locked(() => replaceTheme((ref) => ref.kind === "studio", theme));
 }
 
+/** Every file we ship, so a page can never name one of its own. */
+const fontFiles = new Set(
+  fontCatalog.flatMap((f) =>
+    f.scripts.flatMap(([script]) =>
+      f.files.map(([file]) => scriptFile(file, script)),
+    ),
+  ),
+);
+function toBase64(bytes: Uint8Array) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+async function fontChanged(family: string) {
+  for (const tab of await chrome.tabs.query({}))
+    if (tab.id !== undefined)
+      chrome.tabs
+        .sendMessage(tab.id, { type: "ts:own-font", family })
+        .catch(() => {});
+}
+
 /** Change the fonts wherever a theme is showing; themes themselves stay put. */
 async function showFonts() {
   const fonts = await fontChoice();
@@ -889,20 +918,32 @@ async function handle(
       await fontsOn(message.tabId, message.fonts ?? (await fontChoice()));
       return null;
     case "font-file": {
-      // Only files we ship; never a path from the page.
-      const known = fontCatalog.some((f) =>
-        f.files.some(([file]) => file === message.file),
-      );
-      if (!known) throw new Error("Unknown font.");
+      if (!fontFiles.has(message.file)) throw new Error("Unknown font.");
       const bytes = new Uint8Array(
         await (
           await fetch(chrome.runtime.getURL(`fonts/${message.file}`))
         ).arrayBuffer(),
       );
-      let binary = "";
-      for (const byte of bytes) binary += String.fromCharCode(byte);
-      return btoa(binary);
+      return toBase64(bytes);
     }
+    case "own-fonts":
+      return [...new Set((await listFonts()).map((f) => f.family))].sort();
+    case "own-font":
+      return (await facesOf(message.family)).map(({ data, weight, style }) => ({
+        data: toBase64(new Uint8Array(data)),
+        weight,
+        style,
+      }));
+    case "add-font": {
+      const bytes = Uint8Array.from(atob(message.data), (c) => c.charCodeAt(0));
+      const { family } = await addFontFile(message.name, bytes.buffer);
+      await fontChanged(family);
+      return family;
+    }
+    case "delete-font":
+      await removeFont(message.family);
+      await fontChanged(message.family);
+      return null;
     case "engine-ready": {
       // A page loaded with the engine: show its pinned theme unless a preview overrides it.
       const tabId = sender.tab?.id;

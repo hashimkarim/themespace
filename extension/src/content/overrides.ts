@@ -47,7 +47,7 @@ export class OverrideLayer {
     }
     if (!this.rules.length) return;
     for (const { rule } of this.rules)
-      if (rule.values.font) void this.faces.load(rule.values.font);
+      if (rule.values.font) void this.faces.load(rule.values.font, document.body?.textContent ?? "");
     this.adopt(document);
     for (const el of allElements(document.documentElement)) this.seen(el);
   }

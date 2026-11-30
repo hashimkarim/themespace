@@ -43,6 +43,7 @@ export type EngineMessage =
     }
   | { type: "ts:rules"; rules: OverrideRule[] }
   | { type: "ts:fonts"; fonts: FontChoice; asked?: boolean }
+  | { type: "ts:own-font"; family: string }
   | { type: "ts:revert" }
   | { type: "ts:status" };
 export type EngineStatus = {
@@ -98,6 +99,11 @@ export type BackgroundMessage =
   | { type: "sync"; resolution?: Resolution }
   | { type: "set-auto-sync"; on: boolean }
   | { type: "font-file"; file: string }
+  /** The person's own fonts: kept here, shown on their pages, sent nowhere. */
+  | { type: "own-fonts" }
+  | { type: "own-font"; family: string }
+  | { type: "add-font"; name: string; data: string }
+  | { type: "delete-font"; family: string }
   | { type: "engine-ready"; dark?: boolean }
   | { type: "site-appearance-changed"; appearance: Appearance }
   | { type: "studio-draft"; theme: Theme }

@@ -19,6 +19,7 @@ import {
   type Preferences,
 } from "@/lib/preferences";
 import { parseTheme, type Theme } from "@/lib/theme";
+import { useOwnFonts } from "./use-own-fonts";
 
 const CHANGE_EVENT = "themespace-preferences-change";
 const preferenceStore = createPreferenceStore(() => localStorage);
@@ -56,6 +57,11 @@ const Context = createContext<{
   storageError: "",
   ready: false,
 });
+/** Loads the person's own fonts for every page that shows them. */
+function OwnFonts() {
+  useOwnFonts();
+  return null;
+}
 export function SitePreferences({ children }: { children: ReactNode }) {
   const settings = useSyncExternalStore(
       subscribe,
@@ -137,6 +143,7 @@ export function SitePreferences({ children }: { children: ReactNode }) {
       }}
     >
       {children}
+      <OwnFonts />
     </Context.Provider>
   );
 }

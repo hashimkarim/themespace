@@ -31,7 +31,7 @@ export function explain(cause: unknown): string {
     return "Couldn't reach your host. Check that it's running, and allow this site to reach apps on your device if the browser asks.";
   return (
     {
-      ORIGIN_DENIED: `Your host doesn't allow ${location.origin}. Set it up with --allow-origin ${location.origin}.`,
+      ORIGIN_DENIED: `Your host doesn't allow ${location.origin}. Add it to allowedOrigins in your host's config.json.`,
       UNAUTHORIZED: "This connection has ended. Connect again.",
       AUTH_REQUIRED: "This connection has ended. Connect again.",
       RATE_LIMITED:

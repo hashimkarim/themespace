@@ -83,22 +83,23 @@ function Connect({ error, busy }: { error: string; busy: boolean }) {
       <details>
         <summary>Get an invitation</summary>
         <p className="small muted">
-          Run one of these where you&apos;re signed in, or where your key is.
-          Leave it running, then paste the invitation it prints.
+          Do this where you&apos;re signed in, or where your key is. For another
+          provider, put claude-code, gemini-cli, openai, anthropic, or gemini in
+          place of codex. API keys stay in that computer&apos;s environment.
         </p>
-        <pre>{`# A Codex subscription
-agenticdriver setup --provider codex \\
-  --image-models gpt-6-luna \\
-  --allow-origin ${origin}
-
-# A Claude subscription
-agenticdriver setup --provider claude-code \\
-  --allow-origin ${origin}
-
-# An API key, kept in your environment
-agenticdriver setup --provider openai \\
-  --api-key-env OPENAI_API_KEY \\
-  --allow-origin ${origin}`}</pre>
+        <pre>{`npm install --global @agenticdriver/sdk@0.2.0-rc.3
+agenticdriver init --provider codex --management`}</pre>
+        <p className="small muted">
+          Let this site in: add this line to the config.json it made, after the
+          first brace.
+        </p>
+        <pre>{`"allowedOrigins": ["${origin}"],`}</pre>
+        <p className="small muted">
+          Start it, then get an invitation in a second terminal and paste it
+          above.
+        </p>
+        <pre>{`agenticdriver serve
+agenticdriver pair --subject themespace`}</pre>
       </details>
     </form>
   );

@@ -496,9 +496,24 @@ $("customize").addEventListener(
     window.close();
   }),
 );
+/** Must run inside the click: Firefox refuses a request made after an await. */
+function askToSync(): Promise<boolean> {
+  const { browser_specific_settings: own } = chrome.runtime.getManifest() as {
+    browser_specific_settings?: {
+      gecko?: { data_collection_permissions?: { optional?: string[] } };
+    };
+  };
+  const data_collection = own?.gecko?.data_collection_permissions?.optional;
+  if (!data_collection) return Promise.resolve(true);
+  return chrome.permissions
+    .request({ data_collection } as chrome.permissions.Permissions)
+    .catch(() => true);
+}
 $("sync-now").addEventListener(
   "click",
   guard(async () => {
+    if (!(await askToSync()))
+      return toast("Sync needs your permission first.", true);
     $("sync-state").textContent = "Syncing…";
     await call({ type: "sync" }).finally(refresh);
   }),
@@ -507,6 +522,10 @@ $("auto-sync").addEventListener(
   "change",
   guard(async () => {
     const on = $<HTMLInputElement>("auto-sync").checked;
+    if (on && !(await askToSync())) {
+      $<HTMLInputElement>("auto-sync").checked = false;
+      return toast("Sync needs your permission first.", true);
+    }
     await call({ type: "set-auto-sync", on }).finally(refresh);
   }),
 );

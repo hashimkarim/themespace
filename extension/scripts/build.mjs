@@ -89,6 +89,8 @@ const manifest = (browser) => ({
             strict_min_version: "128.0",
             data_collection_permissions: {
               required: ["none"],
+              // Only with sync on: an edited scan can hold a site's colors and name.
+              optional: ["websiteContent", "browsingActivity"],
             },
           },
         },

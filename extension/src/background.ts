@@ -16,6 +16,7 @@ import {
   locked,
   removeItem,
   storeItem,
+  syncAllowed,
   syncNow,
   syncStatus,
   type Changed,
@@ -250,6 +251,8 @@ async function followItems(changed: Changed, except?: number) {
 }
 
 async function sync(resolution?: Resolution) {
+  if (!(await syncAllowed()))
+    throw new Error("Turn on sync from the toolbar popup first.");
   const changed = await syncNow(fetchJson, resolution);
   if (changed.length) await locked(() => followItems(changed));
 }
@@ -590,6 +593,8 @@ async function handle(
       await sync(message.resolution);
       return null;
     case "set-auto-sync":
+      if (message.on && !(await syncAllowed()))
+        throw new Error("Turn on sync from the toolbar popup first.");
       await chrome.storage.local.set({ autoSync: message.on === true });
       if (message.on) await sync();
       return null;

@@ -130,6 +130,25 @@ export type Resolution = { key: string; keep: "mine" | "theirs" };
 let running: Promise<Changed> | null = null;
 export type Changed = { kind: LibraryKind; item: Theme | FontPack }[];
 
+/** What preset sync can send, in Firefox's terms. */
+export const syncData = ["websiteContent", "browsingActivity"];
+/** Firefox asks people before an extension sends data; other browsers don't have this. */
+export async function syncAllowed(): Promise<boolean> {
+  const declared = (
+    chrome.runtime.getManifest() as {
+      browser_specific_settings?: {
+        gecko?: { data_collection_permissions?: unknown };
+      };
+    }
+  ).browser_specific_settings?.gecko?.data_collection_permissions;
+  if (!declared) return true;
+  const granted = (
+    (await chrome.permissions.getAll()) as { data_collection?: string[] }
+  ).data_collection;
+  // Firefox before 140 has no such permission to hold.
+  return !granted || syncData.every((type) => granted.includes(type));
+}
+
 /** Returns the items that changed on this device, so what's showing can follow. */
 export function syncNow(
   request: Request,

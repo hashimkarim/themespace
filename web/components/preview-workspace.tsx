@@ -12,36 +12,33 @@ import {
 } from "lucide-react";
 import { type Theme, type Appearance } from "@/lib/theme";
 import { getTarget, exportTargets } from "@/lib/targets";
+import { visions, type Vision } from "@/lib/accessibility";
 import { ThemePreview } from "./preview";
 import { ComponentGallery } from "./component-gallery";
 import { IntegrationPreview, IntegrationPicker } from "./integration-preview";
 import { FittedPreview } from "./fitted-preview";
 
-type VisionMode =
-  | "normal"
-  | "protanopia"
-  | "deuteranopia"
-  | "tritanopia"
-  | "achromatopsia";
-
-const visionFilters: Record<Exclude<VisionMode, "normal">, { label: string; matrix: string }> = {
-  protanopia: {
-    label: "Protanopia (no red)",
-    matrix: "0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0",
-  },
-  deuteranopia: {
-    label: "Deuteranopia (no green)",
-    matrix: "0.625 0.375 0 0 0  0.7 0.3 0 0 0  0 0.3 0.7 0 0  0 0 0 1 0",
-  },
-  tritanopia: {
-    label: "Tritanopia (no blue)",
-    matrix: "0.95 0.05 0 0 0  0 0.433 0.567 0 0  0 0.475 0.525 0 0  0 0 0 1 0",
-  },
-  achromatopsia: {
-    label: "Monochrome",
-    matrix: "0.299 0.587 0.114 0 0  0.299 0.587 0.114 0 0  0.299 0.587 0.114 0 0  0 0 0 1 0",
-  },
-};
+type VisionMode = "normal" | Vision | "achromatopsia";
+const monochrome = [0.2126, 0.7152, 0.0722];
+const visionFilters = Object.fromEntries(
+  (
+    [
+      ...Object.entries(visions),
+      [
+        "achromatopsia",
+        { label: "Monochrome", matrix: [monochrome, monochrome, monochrome] },
+      ],
+    ] as [string, { label: string; matrix: readonly (readonly number[])[] }][]
+  ).map(([id, { label, matrix }]) => [
+    id,
+    {
+      label,
+      matrix: [...matrix.map((row) => `${row.join(" ")} 0 0`), "0 0 0 1 0"].join(
+        "  ",
+      ),
+    },
+  ]),
+) as Record<Exclude<VisionMode, "normal">, { label: string; matrix: string }>;
 
 export function PreviewWorkspace({
   theme,

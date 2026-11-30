@@ -2,16 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { presets, parseTheme, resolve } from "../lib/theme";
 import {
-  autoFixContrast,
-  contrastAudit,
   decodeThemeShare,
   deriveCounterpartMode,
   encodeThemeShare,
   transformPalette,
   type PaletteTransform,
 } from "../lib/color-tools";
+import { auditContrast, fixContrast } from "../lib/accessibility";
 
-test("autoFixContrast repairs low-contrast palettes so every WCAG AA check passes", () => {
+test("fixContrast repairs low-contrast palettes so every WCAG AA check passes", () => {
   const broken = structuredClone(presets[0]);
   broken.modes.dark = {
     background: "#1c1f26",
@@ -24,11 +23,11 @@ test("autoFixContrast repairs low-contrast palettes so every WCAG AA check passe
     error: "#4a2428",
     overrides: {},
   };
-  const before = contrastAudit(broken, "dark");
+  const before = auditContrast(broken, "dark");
   assert.ok(before.some((c) => !c.pass));
 
-  const fixed = parseTheme(autoFixContrast(broken, "dark"));
-  const after = contrastAudit(fixed, "dark");
+  const fixed = parseTheme(fixContrast(broken, "dark"));
+  const after = auditContrast(fixed, "dark");
   for (const item of after)
     assert.ok(item.pass, `${item.label} failed (${item.ratio.toFixed(2)}:1)`);
 });
@@ -38,7 +37,7 @@ test("deriveCounterpartMode creates a readable counterpart appearance", () => {
   delete darkOnly.modes.light;
   const both = parseTheme(deriveCounterpartMode(darkOnly, "dark"));
   assert.ok(both.modes.light);
-  const checks = contrastAudit(both, "light");
+  const checks = auditContrast(both, "light");
   for (const item of checks)
     assert.ok(item.pass, `derived light ${item.label} failed (${item.ratio.toFixed(2)}:1)`);
 
@@ -47,7 +46,7 @@ test("deriveCounterpartMode creates a readable counterpart appearance", () => {
   delete lightOnly.modes.dark;
   const both2 = parseTheme(deriveCounterpartMode(lightOnly, "light"));
   assert.ok(both2.modes.dark);
-  for (const item of contrastAudit(both2, "dark"))
+  for (const item of auditContrast(both2, "dark"))
     assert.ok(item.pass, `derived dark ${item.label} failed (${item.ratio.toFixed(2)}:1)`);
 });
 
@@ -67,7 +66,7 @@ test("palette transforms produce valid themes and preserve readability", () => {
       resolve(base, "dark").accent,
       kind,
     );
-    const fgCheck = contrastAudit(next, "dark").find((c) => c.id === "fg-bg")!;
+    const fgCheck = auditContrast(next, "dark").find((c) => c.id === "foreground")!;
     assert.ok(fgCheck.pass, `${kind} kept foreground contrast`);
   }
 });

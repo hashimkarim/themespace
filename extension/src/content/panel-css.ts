@@ -19,7 +19,7 @@ nav button[aria-selected=true],.seg button[aria-pressed=true]{background:var(--b
 .seg{display:flex;background:var(--soft);border-radius:9px;padding:2px;flex:none;width:130px}
 main:has(.fb){overflow:hidden;height:420px}main{overflow:auto;padding:0 14px 12px;display:flex;flex-direction:column;gap:8px;overscroll-behavior:contain}
 .row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:32px}
-.row>span{flex:1}
+.row>span{flex:1}.row>span.note{flex:none}
 select,input[type=text]{width:160px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--soft)}
 .wide select,.wide input[type=text]{width:100%}
 input[type=color]{width:34px;height:28px;padding:0;border:1px solid var(--line);border-radius:7px;background:none;cursor:pointer}

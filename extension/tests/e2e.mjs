@@ -1081,6 +1081,18 @@ try {
     assert.equal(lib.picked[0].name, "Dracula (custom)");
     assert.equal(lib.picked[0].modes.dark.background, "#112233");
     assert.equal(lib.community.find((e) => e.id === "preset-dracula").theme.modes.dark.background, dracula.theme.modes.dark.background, "the preset itself is untouched");
+    // Readability is judged as you edit, fixed in one step, and undone in one.
+    const text = await panel.getByLabel("Text hex", { exact: true }).inputValue();
+    await panel.getByLabel("Text hex", { exact: true }).fill("#334455");
+    await panel.getByText(/hard to read/).waitFor();
+    await panel.screenshot({ path: join(shots, "9-panel-readability.png") }).catch(() => {});
+    await panel.getByRole("button", { name: "Fix" }).click();
+    await panel.getByText("Good for everyone").waitFor();
+    assert.notEqual(await panel.getByLabel("Text hex", { exact: true }).inputValue(), "#334455");
+    await panel.getByRole("button", { name: "Undo" }).click();
+    await panel.getByText(/hard to read/).waitFor();
+    await panel.getByRole("button", { name: "Undo" }).click();
+    assert.equal(await panel.getByLabel("Text hex", { exact: true }).inputValue(), text);
     await panel.getByLabel("Buttons hex").fill("#ff00aa");
     await panel.getByLabel("Theme name").fill("My Dracula");
     assert.equal(await tab.evaluate(() => window.keys), 0, "typing doesn't reach page hotkeys");

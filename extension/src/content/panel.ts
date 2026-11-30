@@ -6,6 +6,11 @@ import {
   type Theme,
 } from "../../../web/lib/theme";
 import { fontRoleLabels, type FontPack } from "../../../web/lib/fonts";
+import {
+  auditColorBlind,
+  auditContrast,
+  makeAccessible,
+} from "../../../web/lib/accessibility";
 import { Faces } from "../ui/faces";
 import { FontBrowser, fontField, fontUiCss, FontsView } from "../ui/fonts";
 import type {
@@ -446,7 +451,9 @@ class Panel {
     if (fork || redraw) this.render();
     else this.renderFooter();
   }
+  private reportReading: (theme: Theme) => void = () => {};
   private showTheme(theme: Theme) {
+    this.reportReading(theme);
     this.current = { ref: { kind: "picked", id: theme.id }, theme };
     this.later(`theme:${theme.id}`, {
       type: "save-custom",
@@ -1327,6 +1334,34 @@ class Panel {
       modes.append(button);
     }
     rows.push(this.row("Appearance", modes));
+    const status = make("span", { class: "note" });
+    const fix = make("button", { type: "button", class: "btn", textContent: "Fix" });
+    on(fix, "click", () =>
+      this.editTheme(
+        "accessibility",
+        (t) => makeAccessible(t, this.appearance),
+        true,
+      ),
+    );
+    this.reportReading = (t) => {
+      if (!t.modes[this.appearance]) return;
+      const failing = auditContrast(t, this.appearance).filter((c) => !c.pass);
+      const alike = auditColorBlind(t, this.appearance).length > 0;
+      fix.hidden = !failing.length && !alike;
+      status.textContent = failing.length
+        ? `${failing.length} hard to read`
+        : alike
+          ? "Some colors look alike"
+          : "Good for everyone";
+      status.title = [
+        ...failing.map(
+          (c) => `${c.label}: ${c.ratio.toFixed(1)}, needs ${c.target}`,
+        ),
+        ...(alike ? ["Status colors look alike to color-blind people"] : []),
+      ].join("\n");
+    };
+    this.reportReading(theme);
+    rows.push(this.row("Readability", status, fix));
     const now = resolve(theme, this.appearance);
     for (const [role, label] of colors)
       rows.push(this.row(label, ...this.themeColor(role, label)));

@@ -80,8 +80,6 @@ import { ThemedSelect } from "./ui/select";
 import { ImagePalettePicker } from "./image-palette-picker";
 import { applyPalettes, randomPalettes } from "@/lib/palette-tools";
 import {
-  autoFixContrast,
-  contrastAudit,
   decodeThemeShare,
   deriveCounterpartMode,
   encodeThemeShare,
@@ -101,6 +99,7 @@ import {
 } from "@/lib/fonts";
 import { FontPacksPage, newPackId } from "./font-packs";
 import { FontPicker } from "./font-picker";
+import { AccessibilityReport } from "./accessibility-report";
 import { useLibrary } from "./use-library";
 
 type View =
@@ -1385,72 +1384,14 @@ export function ThemeSpace({
                               ))}
                           </div>
                         )}
-                        {(() => {
-                          const checks = contrastAudit(theme, appearance);
-                          const failing = checks.filter((item) => !item.pass);
-                          return (
-                            <div className="contrast-summary">
-                              <div className="contrast-head">
-                                <span>
-                                  WCAG Contrast ·{" "}
-                                  <b>
-                                    {checks.length - failing.length}/
-                                    {checks.length}
-                                  </b>{" "}
-                                  pass
-                                </span>
-                                {failing.length > 0 && (
-                                  <button
-                                    type="button"
-                                    className="contrast-fix-btn"
-                                    onClick={() => {
-                                      change(
-                                        autoFixContrast(theme, appearance),
-                                      );
-                                      notify(
-                                        `Adjusted ${appearance} palette to meet WCAG AA contrast.`,
-                                      );
-                                    }}
-                                  >
-                                    <Wand2 size={11} />
-                                    Fix contrast
-                                  </button>
-                                )}
-                              </div>
-                              <div className="contrast-grid">
-                                {checks.map((item) => (
-                                  <div
-                                    key={item.id}
-                                    className="contrast-pair"
-                                    title={`${item.label}: ${item.ratio.toFixed(2)}:1 (target ${item.target}:1)`}
-                                  >
-                                    <span
-                                      className="contrast-sample"
-                                      style={{
-                                        background: item.bg,
-                                        color: item.fg,
-                                      }}
-                                    >
-                                      Aa
-                                    </span>
-                                    <span className="contrast-pair-label">
-                                      {item.label.split(" / ")[0]}
-                                    </span>
-                                    <b
-                                      className={
-                                        item.pass
-                                          ? "contrast-good"
-                                          : "contrast-warn"
-                                      }
-                                    >
-                                      {item.ratio.toFixed(1)}
-                                    </b>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          );
-                        })()}
+                        <AccessibilityReport
+                          theme={theme}
+                          mode={appearance}
+                          onChange={(next, message) => {
+                            change(next);
+                            notify(message);
+                          }}
+                        />
                         <div className="control-footer">
                           <span className="small muted">
                             A starting point for every mood

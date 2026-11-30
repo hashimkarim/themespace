@@ -8507,3 +8507,43 @@ body {
   flex: 1;
   justify-content: center;
 }
+.contrast-levels {
+  display: flex;
+  margin-left: auto;
+}
+.contrast-levels button {
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  color: var(--app-muted);
+}
+.contrast-levels button[aria-pressed="true"] {
+  background: var(--app-soft);
+  color: var(--app-fg);
+}
+.contrast-summary > * {
+  grid-column: 1 / -1;
+}
+.contrast-more {
+  justify-self: start;
+  margin-top: 8px;
+  font-size: 10px;
+  color: var(--app-muted);
+  text-decoration: underline;
+}
+.contrast-summary .contrast-head {
+  flex-wrap: wrap;
+}
+.contrast-summary .contrast-fix-btn {
+  flex-basis: 100%;
+  justify-content: center;
+}
+.contrast-vision {
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--app-border);
+}
+.contrast-note {
+  margin: 6px 0 0;
+  font-size: 10px;
+}

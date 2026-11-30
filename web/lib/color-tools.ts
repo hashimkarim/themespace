@@ -1,27 +1,15 @@
+import { fixContrast } from "./accessibility";
 import {
   contrast,
   hexPattern,
   luminance,
   parseTheme,
-  readableOn,
-  resolve,
   rgb,
   type Appearance,
   type BaseRole,
   type Palette,
   type Theme,
 } from "./theme";
-
-export type ContrastCheck = {
-  id: string;
-  label: string;
-  fg: string;
-  bg: string;
-  ratio: number;
-  target: number;
-  pass: boolean;
-  grade: "AAA" | "AA" | "AA Large" | "Fail";
-};
 
 export type PaletteTransform =
   | "warmer"
@@ -77,43 +65,6 @@ export function hslToHex(h: number, s: number, l: number): string {
   );
 }
 
-function gradeFor(ratio: number): ContrastCheck["grade"] {
-  if (ratio >= 7) return "AAA";
-  if (ratio >= 4.5) return "AA";
-  if (ratio >= 3) return "AA Large";
-  return "Fail";
-}
-
-export function contrastAudit(
-  theme: Theme,
-  appearance: Appearance,
-): ContrastCheck[] {
-  const c = resolve(theme, appearance);
-  const pairs: Array<[string, string, string, string, number]> = [
-    ["fg-bg", "Text / Background", c.foreground, c.background, 4.5],
-    ["fg-surface", "Text / Surface", c.foreground, c.surface, 4.5],
-    ["muted-bg", "Muted / Background", c.muted, c.background, 3.0],
-    ["accent-bg", "Accent / Background", c.accent, c.background, 4.5],
-    ["btn", "Button text / Fill", c.accentForeground, c.accentFill, 4.5],
-    ["success-bg", "Success / Background", c.success, c.background, 3.0],
-    ["warning-bg", "Warning / Background", c.warning, c.background, 3.0],
-    ["error-bg", "Error / Background", c.error, c.background, 3.0],
-  ];
-  return pairs.map(([id, label, fg, bg, target]) => {
-    const ratio = contrast(fg, bg);
-    return {
-      id,
-      label,
-      fg,
-      bg,
-      ratio,
-      target,
-      pass: ratio >= target,
-      grade: gradeFor(ratio),
-    };
-  });
-}
-
 function ensureContrastAgainst(
   fg: string,
   bgs: string[],
@@ -144,32 +95,6 @@ function ensureContrastAgainst(
   if (bestRatio >= target) return best;
   const fallback = preferLight ? "#f8fafc" : "#0b0e14";
   return worst(fallback) > bestRatio ? fallback : best;
-}
-
-export function autoFixContrast(theme: Theme, appearance: Appearance): Theme {
-  const p = theme.modes[appearance];
-  if (!p) return theme;
-  const dark = luminance(p.background) < 0.25;
-  const bgs = [p.background, p.surface];
-  const next: Palette = {
-    ...p,
-    foreground: ensureContrastAgainst(p.foreground, bgs, 7.0, dark),
-    muted: ensureContrastAgainst(p.muted, bgs, 4.5, dark),
-    accent: ensureContrastAgainst(p.accent, [p.background], 4.5, dark),
-    success: ensureContrastAgainst(p.success, [p.background], 3.5, dark),
-    warning: ensureContrastAgainst(p.warning, [p.background], 3.5, dark),
-    error: ensureContrastAgainst(p.error, [p.background], 3.5, dark),
-    overrides: { ...p.overrides },
-  };
-  if (next.overrides.accentForeground) {
-    const fill = next.overrides.accentFill ?? next.accent;
-    if (contrast(next.overrides.accentForeground, fill) < 4.5)
-      next.overrides.accentForeground = readableOn(fill);
-  }
-  return {
-    ...theme,
-    modes: { ...theme.modes, [appearance]: next },
-  };
 }
 
 export function deriveCounterpartMode(
@@ -243,10 +168,10 @@ export function deriveCounterpartMode(
     error: adaptSemantic(src.error, 3.5),
     overrides: {},
   };
-  return {
-    ...theme,
-    modes: { ...theme.modes, [target]: derived },
-  };
+  return fixContrast(
+    { ...theme, modes: { ...theme.modes, [target]: derived } },
+    target,
+  );
 }
 
 function shiftHueTowards(h: number, target: number, amount: number) {

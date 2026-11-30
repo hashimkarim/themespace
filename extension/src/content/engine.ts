@@ -234,11 +234,13 @@ class Engine {
 
   /** The site's own colors, read before any theme touches them. */
   siteSample() {
+    window.__themespaceEarly?.();
     return this.sample ?? collect();
   }
 
   apply(theme: Theme, appearance: AppearanceChoice, label: string) {
     this.pauseTransitions();
+    window.__themespaceEarly?.();
     if (!this.sample || !this.status.applied) {
       this.release();
       this.sample = collect();
@@ -1288,6 +1290,7 @@ class Engine {
 declare global {
   interface Window {
     __themespaceCompanion?: Engine;
+    __themespaceEarly?: () => void;
   }
 }
 
@@ -1353,5 +1356,17 @@ if (!window.__themespaceCompanion) {
     },
   );
   // Let the background apply this site's pinned theme.
-  chrome.runtime.sendMessage({ type: "engine-ready" }).catch(() => {});
+  const scheme = matchMedia("(prefers-color-scheme: dark)");
+  if (window === window.top)
+    scheme.addEventListener("change", () => {
+      chrome.runtime
+        .sendMessage({ type: "scheme", dark: scheme.matches })
+        .catch(() => {});
+    });
+  chrome.runtime
+    .sendMessage({ type: "engine-ready", dark: scheme.matches })
+    .then((reply) => {
+      if (!reply?.value) window.__themespaceEarly?.();
+    })
+    .catch(() => window.__themespaceEarly?.());
 }

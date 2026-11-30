@@ -74,7 +74,8 @@ Portal: https://chrome.google.com/webstore/devconsole (one-time $5 registration 
   - **`storage`**: `Required to store the user's picked-up themes, pinned site assignments, and cached live Studio draft locally in the browser.`
   - **`contextMenus`**: `Required to add right-click menu shortcuts ("Toggle ThemeSpace on this page" and "Pick up this site's theme") so users can apply or scan themes without opening the popup.`
   - **`host_permissions` (`https://themespace.app/*`)**: `Required to fetch public community themes, check the user's optional signed-in ThemeSpace session and saved draft, sync the presets a signed-in user chooses to sync, and run the window message bridge on themespace.app for live Studio preview and theme import.`
-  - **`optional_host_permissions` (`https://*/*`, `http://*/*`)**: `Requested at runtime for a single site's origin only when the user explicitly toggles "Always use this theme here" to pin a theme across reloads. Permission is removed automatically when unpinned.`
+  - **`optional_host_permissions` (`https://*/*`, `http://*/*`)**: `Requested at runtime for a single site's origin only when the user explicitly toggles "Always use this theme here" to pin a theme across reloads, or for all sites only when the user explicitly turns on "Every site". Permission is removed automatically once nothing pinned or site-wide needs it.`
+  - **`alarms`**: `Required to switch between the user's chosen day and night themes at the hours they set.`
 - **Remote code:** `No, I am not using remote code.` (All JS/CSS is bundled inside the extension package.)
 - **Data usage disclosures:**
   - Check **Website content** and **Web history**: with preset sync on, a theme the user made from a site can carry that site's colors and name to their own ThemeSpace account. Sync is off by default, nothing is sold or shared with third parties, and authentication cookies stay between the user's browser and `themespace.app`.

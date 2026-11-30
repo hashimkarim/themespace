@@ -69,6 +69,10 @@
         <input type="checkbox" id="pin" />
         <span id="pin-detail">Pick a theme to use it here every time.</span>
       </label>
+      <label class="pin" id="except-row" hidden>
+        <input type="checkbox" id="except" />
+        <span>Leave this site alone</span>
+      </label>
       <div class="actions" id="pickup">
         <button type="button" class="primary" id="customize">Customize</button>
         <button type="button" class="secondary" id="scan" title="Make a theme from this site's own colors">
@@ -105,6 +109,23 @@
         </div>
       </div>
       <ul class="list" id="list" role="tabpanel"></ul>
+      <section class="daynight" id="daynight" aria-label="Day and night" hidden>
+        <div class="daynight-top">
+          <button type="button" class="icon-button" id="dn-back" aria-label="Back">‹</button>
+          <strong>Day &amp; night</strong>
+        </div>
+        <label>Day<select id="dn-day"></select></label>
+        <label>Night<select id="dn-night"></select></label>
+        <div class="segmented" role="group" aria-label="Switch">
+          <button type="button" data-when="system">With the system</button>
+          <button type="button" data-when="hours">By the clock</button>
+        </div>
+        <div class="daynight-hours" id="dn-hours">
+          <label>Day from<input type="time" id="dn-from" /></label>
+          <label>Night from<input type="time" id="dn-to" /></label>
+        </div>
+        <button type="button" class="primary" id="dn-use">Use here</button>
+      </section>
       <section class="fonts" id="fonts" role="tabpanel" aria-label="Font overwrites" hidden></section>
     </div>
 

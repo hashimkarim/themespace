@@ -11,13 +11,24 @@ export type AppearanceChoice = Appearance | "auto";
 export type ThemeRef =
   | { kind: "public"; id: string }
   | { kind: "picked"; id: string }
-  | { kind: "studio" };
+  | { kind: "studio" }
+  /** Whichever of two themes suits the moment. */
+  | { kind: "daynight" };
 export type ThemeEntry = { ref: ThemeRef; theme: Theme; detail?: string };
 export type SiteAssignment = {
   ref: ThemeRef;
   theme: Theme;
   appearance: AppearanceChoice;
 };
+
+export type SavedTheme = { ref: ThemeRef; theme: Theme };
+/** "system" follows the device's dark setting; hours are local, as HH:MM. */
+export type When =
+  | { by: "system" }
+  | { by: "hours"; day: string; night: string };
+export type DayNight = { day: SavedTheme; night: SavedTheme; when: When };
+/** One look for every site that isn't pinned or an exception. */
+export type Everywhere = SiteAssignment & { except: string[] };
 
 /** Background ⇄ page engine. */
 export type EngineMessage =
@@ -39,6 +50,8 @@ export type EngineStatus = {
   label?: string;
   appearance?: Appearance;
   tier?: "tokens" | "computed";
+  /** The device's own light or dark setting. */
+  systemDark?: boolean;
 };
 export type ScanReply = { sample: ScanSample };
 
@@ -65,7 +78,12 @@ export type BackgroundMessage =
       fonts?: unknown;
       packs?: unknown[];
       rules?: Record<string, unknown>;
+      dayNight?: unknown;
     }
+  | { type: "set-day-night"; dayNight: DayNight }
+  | { type: "set-everywhere"; everywhere: SiteAssignment | null }
+  | { type: "except"; origin: string; on: boolean }
+  | { type: "scheme"; dark: boolean }
   | { type: "assign"; origin: string; assignment: SiteAssignment | null }
   | { type: "publish"; theme: Theme }
   | { type: "save-from-app"; theme: Theme }
@@ -80,7 +98,7 @@ export type BackgroundMessage =
   | { type: "sync"; resolution?: Resolution }
   | { type: "set-auto-sync"; on: boolean }
   | { type: "font-file"; file: string }
-  | { type: "engine-ready" }
+  | { type: "engine-ready"; dark?: boolean }
   | { type: "site-appearance-changed"; appearance: Appearance }
   | { type: "studio-draft"; theme: Theme }
   | { type: "take-import" }
@@ -105,6 +123,9 @@ export type Library = {
   picked: Theme[];
   community: { id: string; theme: Theme; version: number; preset?: boolean }[];
   sites: Record<string, SiteAssignment>;
+  dayNight: DayNight | null;
+  everywhere: Everywhere | null;
+  systemDark: boolean;
   rules: Record<string, OverrideRule[]>;
   fonts: FontChoice;
   packs: FontPack[];
@@ -123,6 +144,8 @@ export type TabState = {
   supported: boolean;
   status: EngineStatus | null;
   assignment: SiteAssignment | null;
+  /** The theme on this page, with Day & night settled to one of its two. */
+  shown: SavedTheme | null;
   /** The person's own rules for this site. */
   rules: OverrideRule[];
   preview: {

@@ -10,6 +10,10 @@ website's colors as a theme, and syncs with [themespace.app](https://themespace.
   up, or your **studio draft**, which follows the ThemeSpace editor live as you
   edit.
 - **Always use here** pins a theme to a site, so it loads on every visit.
+- **Every site** gives one theme to the whole web. Pinned sites keep their own,
+  and you can leave any site alone.
+- **Day & night** takes turns between two themes, with the system or by the
+  clock. Use it anywhere a theme goes.
 - **Pick up this site's theme** reads the page's own colors into a ThemeSpace
   theme. Save it, preview it elsewhere, or open it in ThemeSpace to refine and
   publish.
@@ -70,8 +74,18 @@ picked-up themes, and you publish with the site's own signed-in UI. Only the
 private preset library takes requests from an extension origin, with your
 session, a named account, and a header no other site can send.
 
+**One resolver decides what a page shows.** A preview wins until the tab moves
+on, then the site's pin, then the theme for every site unless the site is an
+exception. Day & night is settled to a theme only as it's shown, so it works in
+all three. A site's own light/dark switch is respected until the next turn.
+
+**Pages start in the theme's colors.** A tiny script paints the canvas before
+the site does, from colors saved ahead. The engine removes it before reading the
+page, and it removes itself if the engine never comes.
+
 **Least privilege.** One-off previews and scans use `activeTab`. Access to a
 site is requested only when you pin a theme to it, and only for that site.
+Access to every site is requested only when you turn that on.
 Scans stay on your device until you choose to open them in ThemeSpace.
 
 ## Develop

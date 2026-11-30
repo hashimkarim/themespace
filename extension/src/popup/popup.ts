@@ -1,10 +1,12 @@
 import { resolve, slugify, type Theme } from "../../../web/lib/theme";
 import { parseFontChoice } from "../../../web/lib/fonts";
+import { settle } from "../core/looks";
 import { Faces } from "../ui/faces";
 import { FontsView, fontUiCss, newId } from "../ui/fonts";
 import type {
   AppearanceChoice,
   BackgroundMessage,
+  DayNight,
   Library,
   PopupEvent,
   TabState,
@@ -33,6 +35,8 @@ let picked: Theme | null = null;
 let tab: Tab = "all";
 let section: Section = "themes";
 let filterQuery = "";
+let editingPair = false;
+const scheme = matchMedia("(prefers-color-scheme: dark)");
 
 async function call<T>(message: BackgroundMessage): Promise<T> {
   const reply = await chrome.runtime.sendMessage(message);
@@ -77,6 +81,7 @@ const sameRef = (a?: ThemeRef, b?: ThemeRef) =>
   !!b &&
   a.kind === b.kind &&
   (a.kind === "studio" ||
+    a.kind === "daynight" ||
     (a as { id: string }).id === (b as { id: string }).id);
 
 function entries(): ThemeEntry[] {
@@ -103,10 +108,40 @@ function entries(): ThemeEntry[] {
     theme: row.theme,
     detail: row.preset ? "Starter" : `By ${row.theme.author}`,
   }));
-  if (tab === "picked") return [...studio, ...yours];
+  if (tab === "picked") return [...dayNight(), ...studio, ...yours];
   if (tab === "community") return community;
-  return [...studio, ...yours, ...community];
+  return [...dayNight(), ...studio, ...yours, ...community];
 }
+
+/** Day & night as a choice, with the theme of the moment standing for it. */
+function dayNight(): ThemeEntry[] {
+  const pair = library?.dayNight;
+  const theme = pair
+    ? settle(
+        {
+          ref: { kind: "daynight" },
+          theme: pair.day.theme,
+          appearance: "auto",
+        },
+        pair,
+        scheme.matches,
+      ).theme
+    : library?.community[0]?.theme;
+  return theme
+    ? [
+        {
+          ref: { kind: "daynight" },
+          theme,
+          detail: pair
+            ? `${pair.day.theme.name} by day, ${pair.night.theme.name} by night`
+            : "Two themes that take turns",
+        },
+      ]
+    : [];
+}
+/** A look by the name a person knows it by. */
+const lookName = (look: { ref: ThemeRef; theme: Theme }) =>
+  look.ref.kind === "daynight" ? "Day & night" : look.theme.name;
 
 function themeCssVariables(theme: Theme) {
   const mode = theme.defaultAppearance;
@@ -137,8 +172,10 @@ const faces = new Faces();
 /** Your version of what's showing: presets that aren't yours get a copy. */
 function ownTheme(): Theme | null {
   if (!current) return null;
-  if (current.ref.kind === "picked") return current.theme;
-  const { parent: _parent, ...rest } = current.theme;
+  const { ref, theme } =
+    (current.ref.kind === "daynight" && state?.shown) || current;
+  if (ref.kind === "picked") return theme;
+  const { parent: _parent, ...rest } = theme;
   return {
     ...rest,
     id: newId(rest.name),
@@ -207,20 +244,26 @@ function renderList() {
   ))
     button.setAttribute("aria-pressed", String(button.dataset.tab === tab));
   const list = $("list");
+  const pairing = editingPair && section === "themes";
   $("fonts").hidden = section !== "fonts";
-  list.hidden = $("filters").hidden = section === "fonts";
+  $("daynight").hidden = !pairing;
+  list.hidden = $("filters").hidden = section === "fonts" || pairing;
   $("sources").hidden = section !== "themes";
   if (section === "fonts") return renderFonts();
   list.replaceChildren();
   const q = filterQuery.trim().toLowerCase();
   if (section === "sites") {
+    if (!q && library) list.append(everywhereRow());
+    const exceptions = library?.everywhere?.except ?? [];
     const pinnedSites = Object.entries(library?.sites ?? {}).filter(
       ([origin, assignment]) =>
         !q ||
         origin.toLowerCase().includes(q) ||
         assignment.theme.name.toLowerCase().includes(q),
     );
-    if (!pinnedSites.length) {
+    if (pinnedSites.length && exceptions.length && !q)
+      list.append(heading("Pinned"));
+    if (!pinnedSites.length && !(exceptions.length && !q)) {
       const li = document.createElement("li");
       li.className = "empty";
       li.textContent = q
@@ -240,7 +283,10 @@ function renderList() {
       const name = document.createElement("b");
       name.textContent = host;
       const detail = document.createElement("small");
-      detail.textContent = `${assignment.theme.name} · ${assignment.appearance}`;
+      detail.textContent =
+        assignment.ref.kind === "daynight"
+          ? "Day & night"
+          : `${assignment.theme.name} · ${assignment.appearance}`;
       text.append(name, detail);
       button.append(swatches(assignment.theme), text);
       button.addEventListener(
@@ -258,12 +304,29 @@ function renderList() {
       li.append(button, unpin);
       list.append(li);
     }
+    if (exceptions.length && !q) {
+      list.append(heading("Left alone"));
+      for (const origin of exceptions) {
+        const li = document.createElement("li");
+        const host = new URL(origin).host;
+        const name = document.createElement("span");
+        name.className = "entry";
+        name.textContent = host;
+        const remove = iconButton("×", `Theme ${host} again`, async () => {
+          await call({ type: "except", origin, on: false });
+          await Promise.all([refresh(), refreshTab()]);
+        });
+        remove.classList.add("always");
+        li.append(name, remove);
+        list.append(li);
+      }
+    }
     return;
   }
   const items = entries().filter(
     (e) =>
       !q ||
-      e.theme.name.toLowerCase().includes(q) ||
+      lookName(e).toLowerCase().includes(q) ||
       (e.detail ?? "").toLowerCase().includes(q),
   );
   if (!items.length) {
@@ -294,16 +357,34 @@ function renderList() {
       dot.className = "live-badge";
       name.append(dot);
     }
-    name.append(entry.theme.name);
+    name.append(lookName(entry));
     const detail = document.createElement("small");
     detail.textContent = entry.detail ?? "";
     text.append(name, detail);
-    button.append(swatches(entry.theme), text);
+    const pair = entry.ref.kind === "daynight";
+    button.append(
+      pair ? pairSwatches() : swatches(entry.theme),
+      text,
+    );
     button.addEventListener(
       "click",
-      guard(() => preview(entry)),
+      guard(async () => {
+        if (pair && !library?.dayNight) openPair();
+        else await preview(entry);
+      }),
     );
     li.append(button);
+    if (pair) {
+      button.disabled = false;
+      if (library?.dayNight) {
+        button.disabled = !state?.supported;
+        const edit = iconButton("✎", "Change day and night", async () =>
+          openPair(),
+        );
+        edit.classList.add("always");
+        li.append(edit);
+      }
+    }
     if (entry.ref.kind === "picked") {
       const dl = iconButton(
         "↓",
@@ -326,6 +407,166 @@ function renderList() {
     }
     list.append(li);
   }
+}
+function heading(text: string) {
+  const li = document.createElement("li");
+  li.className = "heading";
+  li.textContent = text;
+  return li;
+}
+function pairSwatches() {
+  const el = document.createElement("div");
+  el.className = "swatches pair";
+  const pair = library?.dayNight;
+  for (const [half, mode] of pair
+    ? ([
+        [pair.day.theme, "light"],
+        [pair.night.theme, "dark"],
+      ] as const)
+    : []) {
+    const c = resolve(half, half.modes[mode] ? mode : half.defaultAppearance);
+    for (const color of [c.background, c.accentFill]) {
+      const i = document.createElement("i");
+      i.style.background = color;
+      el.append(i);
+    }
+  }
+  return el;
+}
+
+/* Every site */
+function everywhereRow() {
+  const li = document.createElement("li");
+  li.className = "everywhere";
+  const on = library?.everywhere ?? null;
+  const text = document.createElement("span");
+  const name = document.createElement("b");
+  name.textContent = "Every site";
+  const detail = document.createElement("small");
+  detail.textContent = on
+    ? `${lookName(on)} shows everywhere`
+    : current
+      ? `Show ${lookName(current)} everywhere`
+      : "Pick a theme to use it everywhere";
+  text.append(name, detail);
+  li.append(text);
+  if (on && current && !sameRef(on.ref, current.ref)) {
+    const change = document.createElement("button");
+    change.type = "button";
+    change.className = "link";
+    change.textContent = `Use ${lookName(current)}`;
+    change.addEventListener("click", guard(() => setEverywhere(true)));
+    li.append(change);
+  }
+  const toggle = document.createElement("input");
+  toggle.type = "checkbox";
+  toggle.className = "switch";
+  toggle.setAttribute("role", "switch");
+  toggle.setAttribute("aria-label", "Theme every site");
+  toggle.checked = !!on;
+  toggle.disabled = !on && !current;
+  toggle.addEventListener(
+    "change",
+    guard(() => setEverywhere(toggle.checked)),
+  );
+  li.append(toggle);
+  return li;
+}
+async function setEverywhere(on: boolean) {
+  if (!on) {
+    await call({ type: "set-everywhere", everywhere: null });
+    const kept = Object.keys(library?.sites ?? {}).length > 0;
+    toast(
+      kept
+        ? "Off. Pinned sites stay themed."
+        : "Off. Sites show their own colors.",
+    );
+  } else if (current) {
+    // As with pinning: ask inside the click, and save alongside it, because
+    // the popup can close while the browser asks.
+    const request = chrome.permissions.request({
+      origins: ["https://*/*", "http://*/*"],
+    });
+    const everywhere = { ref: current.ref, theme: current.theme, appearance };
+    const before = library?.everywhere ?? null;
+    const saved = call({ type: "set-everywhere", everywhere });
+    const [granted] = await Promise.all([request, saved]);
+    if (!granted) {
+      await call({ type: "set-everywhere", everywhere: before });
+      await refresh();
+      return toast("ThemeSpace needs access to every site for this.", true);
+    }
+    await call({ type: "set-everywhere", everywhere });
+    toast(`${lookName(current)} shows on every site.`);
+  }
+  await Promise.all([refresh(), refreshTab()]);
+}
+
+/* Day & night */
+let pairEntries = new Map<string, ThemeEntry>();
+let pairDraft: DayNight | null = null;
+let hours = { day: "07:00", night: "19:00" };
+const refKey = (ref: ThemeRef) =>
+  `${ref.kind}:${"id" in ref ? ref.id : ""}`;
+function openPair() {
+  const was = tab;
+  tab = "all";
+  const options = entries().filter((e) => e.ref.kind !== "daynight");
+  tab = was;
+  const pair = library?.dayNight;
+  // A theme that has since gone from the lists is still what's chosen.
+  for (const half of pair ? [pair.day, pair.night] : [])
+    if (!options.some((e) => sameRef(e.ref, half.ref))) options.unshift(half);
+  if (!options.length) return;
+  pairEntries = new Map(options.map((e) => [refKey(e.ref), e]));
+  const first =
+    current && current.ref.kind !== "daynight" ? current : options[0];
+  pairDraft = pair
+    ? structuredClone(pair)
+    : {
+        day: { ref: first.ref, theme: first.theme },
+        night: { ref: first.ref, theme: first.theme },
+        when: { by: "system" },
+      };
+  if (pairDraft.when.by === "hours")
+    hours = { day: pairDraft.when.day, night: pairDraft.when.night };
+  for (const half of ["day", "night"] as const) {
+    const select = $<HTMLSelectElement>(`dn-${half}`);
+    const mode = half === "day" ? "light" : "dark";
+    select.replaceChildren(
+      ...options.map(
+        (e) =>
+          new Option(
+            e.theme.modes[mode] ? e.theme.name : `${e.theme.name} (no ${mode})`,
+            refKey(e.ref),
+          ),
+      ),
+    );
+    select.value = refKey(pairDraft[half].ref);
+  }
+  editingPair = true;
+  renderPair();
+  renderList();
+}
+function renderPair() {
+  if (!pairDraft) return;
+  const { when } = pairDraft;
+  for (const button of document.querySelectorAll<HTMLButtonElement>(
+    "[data-when]",
+  ))
+    button.setAttribute("aria-pressed", String(button.dataset.when === when.by));
+  $("dn-hours").hidden = when.by !== "hours";
+  $<HTMLInputElement>("dn-from").value = hours.day;
+  $<HTMLInputElement>("dn-to").value = hours.night;
+  $("dn-use").hidden = !state?.supported;
+}
+async function savePair() {
+  if (!pairDraft) return;
+  await call({ type: "set-day-night", dayNight: pairDraft });
+  if (library) library.dayNight = structuredClone(pairDraft);
+  const [entry] = dayNight();
+  if (entry && current?.ref.kind === "daynight") current = entry;
+  await refreshTab();
 }
 function iconButton(text: string, label: string, run: () => Promise<unknown>) {
   const button = document.createElement("button");
@@ -356,7 +597,8 @@ function renderSite() {
     : "Original colors";
   const shown = $("now-swatches");
   shown.hidden = !on || !current;
-  if (current) shown.replaceChildren(...swatches(current.theme).childNodes);
+  const theme = state?.shown?.theme ?? current?.theme;
+  if (theme) shown.replaceChildren(...swatches(theme).childNodes);
   const power = $<HTMLInputElement>("power");
   power.hidden = !supported;
   power.checked = on;
@@ -365,17 +607,25 @@ function renderSite() {
   for (const button of document.querySelectorAll<HTMLButtonElement>(
     "[data-appearance]",
   )) {
-    button.disabled = !on;
+    // Day & night picks the mode itself.
+    const paired = current?.ref.kind === "daynight";
+    button.disabled = !on || paired;
     button.setAttribute(
       "aria-pressed",
-      String(button.dataset.appearance === appearance),
+      String(
+        button.dataset.appearance === (paired ? "auto" : appearance),
+      ),
     );
   }
   const pin = $<HTMLInputElement>("pin");
   pin.checked = !!state?.assignment;
   pin.disabled = !current && !state?.assignment;
+  const everywhere = library?.everywhere;
+  $("except-row").hidden = !supported || !everywhere || !!state?.assignment;
+  $<HTMLInputElement>("except").checked =
+    !!state?.origin && !!everywhere?.except.includes(state.origin);
   $("pin-detail").textContent = state?.assignment
-    ? `${state.assignment.theme.name} loads every time you visit`
+    ? `${lookName(state.assignment)} loads every time you visit`
     : current
       ? "Always use this theme here"
       : "Pick a theme to use it here every time";
@@ -448,11 +698,16 @@ async function refreshTab() {
   if (!current) {
     if (state.preview)
       current = { ref: state.preview.ref, theme: state.preview.theme };
-    else if (state.assignment)
-      current = { ref: state.assignment.ref, theme: state.assignment.theme };
+    else {
+      const look = state.assignment ?? library?.everywhere;
+      if (look) current = { ref: look.ref, theme: look.theme };
+    }
   }
-  if (state.preview) appearance = state.preview.appearance;
-  else if (state.assignment) appearance = state.assignment.appearance;
+  const look =
+    state.preview ??
+    state.assignment ??
+    (state.status?.applied ? library?.everywhere : null);
+  if (look) appearance = look.appearance;
   renderSite();
   renderList();
 }
@@ -461,7 +716,8 @@ async function refresh(quick = false) {
   if (quick) {
     // What this device knows, at once; the account and community follow.
     library = next;
-    renderList();
+    // A page covered by every site's look has no look of its own to show.
+    await refreshTab();
     return;
   }
   library = next;
@@ -475,6 +731,7 @@ async function refresh(quick = false) {
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-tab]"))
   button.addEventListener("click", () => {
     tab = button.dataset.tab as Tab;
+    editingPair = false;
     renderList();
   });
 for (const button of document.querySelectorAll<HTMLButtonElement>(
@@ -603,6 +860,7 @@ $("backup-export").addEventListener(
       fonts: library?.fonts,
       packs: library?.packs ?? [],
       rules: library?.rules ?? {},
+      dayNight: library?.dayNight,
     };
     const blob = new Blob([JSON.stringify(data, null, 2) + "\n"], {
       type: "application/json",
@@ -634,6 +892,7 @@ $("backup-input").addEventListener(
         fonts?: unknown;
         packs?: unknown[];
         rules?: Record<string, unknown>;
+        dayNight?: unknown;
       };
       const result = await call<{ pickedCount: number; siteCount: number }>({
         type: "import-backup",
@@ -641,6 +900,7 @@ $("backup-input").addEventListener(
         sites:
           parsed.sites && typeof parsed.sites === "object" ? parsed.sites : {},
         fonts: parsed.fonts,
+        dayNight: parsed.dayNight,
         packs: Array.isArray(parsed.packs) ? parsed.packs : [],
         rules:
           parsed.rules && typeof parsed.rules === "object" ? parsed.rules : {},
@@ -652,6 +912,72 @@ $("backup-input").addEventListener(
     } finally {
       input.value = "";
     }
+  }),
+);
+$("except").addEventListener(
+  "change",
+  guard(async () => {
+    if (!state?.origin) return;
+    const on = $<HTMLInputElement>("except").checked;
+    await call({ type: "except", origin: state.origin, on });
+    await Promise.all([refresh(), refreshTab()]);
+  }),
+);
+$("dn-back").addEventListener("click", () => {
+  editingPair = false;
+  renderList();
+});
+for (const half of ["day", "night"] as const)
+  $(`dn-${half}`).addEventListener(
+    "change",
+    guard(async () => {
+      const entry = pairEntries.get($<HTMLSelectElement>(`dn-${half}`).value);
+      if (!entry || !pairDraft) return;
+      pairDraft[half] = { ref: entry.ref, theme: entry.theme };
+      await savePair();
+    }),
+  );
+for (const button of document.querySelectorAll<HTMLButtonElement>("[data-when]"))
+  button.addEventListener(
+    "click",
+    guard(async () => {
+      if (!pairDraft) return;
+      pairDraft.when =
+        button.dataset.when === "hours"
+          ? { by: "hours", ...hours }
+          : { by: "system" };
+      renderPair();
+      await savePair();
+    }),
+  );
+for (const [id, key] of [
+  ["dn-from", "day"],
+  ["dn-to", "night"],
+] as const)
+  $(id).addEventListener(
+    "change",
+    guard(async () => {
+      const value = $<HTMLInputElement>(id).value;
+      const next = { ...hours, [key]: value };
+      if (!pairDraft || !value) return renderPair();
+      if (next.day === next.night) {
+        renderPair();
+        throw new Error("Day and night need different times.");
+      }
+      hours = next;
+      pairDraft.when = { by: "hours", ...hours };
+      await savePair();
+    }),
+  );
+$("dn-use").addEventListener(
+  "click",
+  guard(async () => {
+    await savePair();
+    const [entry] = dayNight();
+    if (!entry) return;
+    await preview(entry);
+    editingPair = false;
+    renderList();
   }),
 );
 $("pin").addEventListener(
@@ -689,11 +1015,15 @@ $("pin").addEventListener(
       });
       if (!state.status?.applied) await preview(current);
       toast(
-        `${current.theme.name} will load on ${new URL(state.origin).host}.`,
+        `${lookName(current)} will load on ${new URL(state.origin).host}.`,
       );
     } else {
       await call({ type: "assign", origin: state.origin, assignment: null });
-      toast("This site will load with its own colors.");
+      toast(
+        library?.everywhere
+          ? "This site follows every site again."
+          : "This site will load with its own colors.",
+      );
     }
     await Promise.all([refresh(), refreshTab()]);
   }),
@@ -818,10 +1148,12 @@ guard(async () => {
     tabId = forced;
     await refreshTab();
     await refresh();
+    await refreshTab();
     pickInitialTab();
     return;
   }
   tabId = active?.id ?? -1;
+  await call({ type: "scheme", dark: scheme.matches });
   await refreshTab();
   await refresh(true);
   await refresh();

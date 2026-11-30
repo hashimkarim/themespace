@@ -367,7 +367,7 @@ class Panel {
     const before = JSON.stringify([this.library, this.current, this.rules]);
     if (!this.unsaved.has("rules")) this.rules = state.rules;
     this.library = library;
-    const showing = state.preview ?? state.assignment;
+    const showing = state.shown;
     if (showing) {
       const own =
         showing.ref.kind === "picked"
@@ -1173,7 +1173,7 @@ class Panel {
         const key =
           entry.ref.kind === "studio"
             ? "studio"
-            : `${entry.ref.kind}:${entry.ref.id}`;
+            : `${entry.ref.kind}:${"id" in entry.ref ? entry.ref.id : ""}`;
         entries.set(key, entry);
         return [key, entry.theme.name];
       });
@@ -1210,7 +1210,7 @@ class Panel {
       ? ""
       : ref.kind === "studio"
         ? "studio"
-        : `${ref.kind}:${ref.id}`;
+        : `${ref.kind}:${"id" in ref ? ref.id : ""}`;
     if (!this.current) groups.unshift(["", [["", "Choose a theme…"]]]);
     else if (!entries.has(value))
       groups.unshift(["", [[value, this.current.theme.name]]]);

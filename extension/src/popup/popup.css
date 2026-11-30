@@ -523,3 +523,94 @@ body:has(.fb) .fv {
   background: var(--danger);
   color: var(--bg);
 }
+
+/* Day & night */
+.swatches.pair i {
+  flex: 1;
+}
+.daynight {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 16px 16px;
+  overflow: auto;
+}
+.daynight-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: -8px;
+}
+.daynight-top .icon-button {
+  font-size: 18px;
+}
+.daynight-top strong {
+  font-weight: 600;
+}
+.daynight label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+}
+.daynight select,
+.daynight input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--text);
+}
+.daynight > label > select {
+  margin-left: auto;
+  max-width: 250px;
+}
+.daynight .segmented {
+  flex: none;
+}
+.daynight-hours {
+  display: flex;
+  gap: 12px;
+}
+.daynight-hours label {
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+/* Setting it up needs the height more than the page controls do. */
+body:has(#daynight:not([hidden])) :is(.controls, .pin, .now > .actions, .picked) {
+  display: none;
+}
+
+/* Every site */
+.list .everywhere {
+  padding: 8px;
+  gap: 12px;
+}
+.everywhere > span {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.everywhere b {
+  font-weight: 500;
+}
+.everywhere small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.list .heading {
+  padding: 12px 8px 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.list .heading:hover {
+  background: none;
+}

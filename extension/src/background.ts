@@ -23,12 +23,22 @@ import {
   type Resolution,
 } from "./sync";
 import { parseRules, type OverrideRule } from "./core/overrides";
+import {
+  earlyPaint,
+  nextTurn,
+  parseDayNight,
+  parseLook,
+  settle,
+  type Early,
+} from "./core/looks";
 import { themeFromScan } from "./core/scan";
 import type {
   AppearanceChoice,
   BackgroundMessage,
+  DayNight,
   EngineMessage,
   EngineStatus,
+  Everywhere,
   Library,
   ScanReply,
   SiteAssignment,
@@ -42,13 +52,22 @@ declare const __DEV__: boolean;
 const DEFAULT_SERVER = "https://themespace.app";
 const ENGINE = "engine.js";
 const PANEL = "panel.js";
+const EARLY = "early.js";
 const PINNED_SCRIPT = "themespace-pinned";
+const EVERY_SITE = ["https://*/*", "http://*/*"];
+const TURN = "themespace-turn";
 
 type Stored = {
   server?: string;
   picked?: Theme[];
   sites?: Record<string, SiteAssignment>;
   studio?: { theme: Theme; at: string };
+  dayNight?: DayNight;
+  everywhere?: Everywhere;
+  /** The device's light or dark setting, as a page last saw it. */
+  systemDark?: boolean;
+  /** Colors pages start with; see early.ts. */
+  early?: Early;
   /** One setting for every themed page, apart from the themes themselves. */
   fonts?: FontChoice;
   /** Font packs the person made or synced. */
@@ -163,7 +182,12 @@ async function sendTheme(
   theme: Theme,
   appearance: AppearanceChoice,
 ) {
-  return send<EngineStatus>(tabId, {
+  ({ ref, theme, appearance } = settle(
+    { ref, theme, appearance },
+    await local("dayNight"),
+    (await local("systemDark")) ?? false,
+  ));
+  const status = await send<EngineStatus>(tabId, {
     type: "ts:apply",
     theme,
     appearance,
@@ -171,6 +195,153 @@ async function sendTheme(
     fonts: await fontChoice(),
     rules: await rulesFor(tabId),
   });
+  updateBadge(tabId, status.applied ? theme : undefined, status.appearance);
+  return status;
+}
+
+/* What a tab should show. Everything that themes a page asks here. */
+
+/** A studio look follows the editor; the rest carry their own theme. */
+async function current<L extends SiteAssignment>(look: L): Promise<L> {
+  return look.ref.kind === "studio"
+    ? { ...look, theme: (await local("studio"))?.theme ?? look.theme }
+    : look;
+}
+/** What a site shows on its own: its pin, or else the look for every site. */
+async function standing(origin: string | null): Promise<SiteAssignment | null> {
+  if (!origin) return null;
+  const pin = (await local("sites"))?.[origin];
+  if (pin) return current(pin);
+  const everywhere = await local("everywhere");
+  if (
+    !everywhere ||
+    everywhere.except.includes(origin) ||
+    // The editor shows the theme being made, never one on top of it.
+    origin === (await server())
+  )
+    return null;
+  const { except: _except, ...look } = everywhere;
+  return current(look);
+}
+/** A preview lasts until the tab moves on, and comes first. */
+async function lookFor(tabId: number, url?: string) {
+  return (
+    (await previews())[tabId] ??
+    (await standing(originOf(url ?? (await chrome.tabs.get(tabId)).url)))
+  );
+}
+/** Re-theme the tabs already showing something, where it applies. */
+async function reshow(
+  which: (look: SiteAssignment) => boolean,
+  except?: number,
+) {
+  await Promise.all(
+    (await chrome.tabs.query({})).map(async (tab) => {
+      if (tab.id === undefined || tab.id === except || !originOf(tab.url))
+        return;
+      const look = await lookFor(tab.id, tab.url);
+      if (!look || !which(look)) return;
+      const status = await send<EngineStatus>(tab.id, {
+        type: "ts:status",
+      }).catch(() => null);
+      if (status?.applied)
+        await sendTheme(tab.id, look.ref, look.theme, look.appearance).catch(
+          () => {},
+        );
+    }),
+  );
+}
+const isDayNight = (look: SiteAssignment) => look.ref.kind === "daynight";
+
+/** Give every place holding this theme its new version. Call inside locked(). */
+async function replaceTheme(
+  match: (ref: ThemeRef) => boolean,
+  theme: Theme,
+  except?: number,
+) {
+  const all = await previews();
+  const { sites, everywhere, dayNight } = (await chrome.storage.local.get([
+    "sites",
+    "everywhere",
+    "dayNight",
+  ])) as Stored;
+  for (const look of [...Object.values(all), ...Object.values(sites ?? {})])
+    if (match(look.ref)) look.theme = theme;
+  if (everywhere && match(everywhere.ref)) everywhere.theme = theme;
+  let pair = false;
+  for (const half of dayNight ? [dayNight.day, dayNight.night] : [])
+    if (match(half.ref)) {
+      half.theme = theme;
+      pair = true;
+    }
+  await setPreviews(all);
+  await chrome.storage.local.set({
+    ...(sites ? { sites } : {}),
+    ...(everywhere ? { everywhere } : {}),
+    ...(dayNight ? { dayNight } : {}),
+  });
+  void reshow((look) => match(look.ref) || (pair && isDayNight(look)), except);
+}
+
+/** By the clock, an alarm turns day to night in open tabs; pages check on load. */
+async function setTurn() {
+  const pair = await local("dayNight");
+  const at = pair ? nextTurn(pair.when, new Date()) : null;
+  if (at) await chrome.alarms.create(TURN, { when: at.getTime() + 500 });
+  else await chrome.alarms.clear(TURN);
+}
+async function setScheme(dark: boolean) {
+  if ((await local("systemDark")) === dark) return;
+  await chrome.storage.local.set({ systemDark: dark });
+  if ((await local("dayNight"))?.when.by === "system") await reshow(isDayNight);
+}
+async function writeEarly() {
+  const { sites, everywhere, dayNight } = (await chrome.storage.local.get([
+    "sites",
+    "everywhere",
+    "dayNight",
+  ])) as Stored;
+  const early: Early = {
+    sites: Object.fromEntries(
+      Object.entries(sites ?? {}).map(([origin, look]) => [
+        origin,
+        earlyPaint(look, dayNight),
+      ]),
+    ),
+    everywhere: everywhere ? earlyPaint(everywhere, dayNight) : null,
+    except: [...(everywhere?.except ?? []), await server()],
+  };
+  await chrome.storage.local.set({ early });
+}
+/** Bring a tab to what its site shows, unless it has a preview. */
+async function showStanding(tabId: number, url?: string, opened = false) {
+  const origin = originOf(url);
+  if (!origin || (await previews())[tabId]) return;
+  const look = await standing(origin);
+  const status = await send<EngineStatus>(tabId, { type: "ts:status" }).catch(
+    () => null,
+  );
+  // A page that has answered is as a person left it.
+  if (opened && status) return;
+  if (look) await applyTo(tabId, look.ref, look.theme, look.appearance);
+  else if (status?.applied) {
+    await send(tabId, { type: "ts:revert" });
+    updateBadge(tabId);
+  }
+}
+/** The rest of the tabs catch up when they're opened, so this can't stall the browser. */
+async function showStandingEverywhere() {
+  const everywhere = await local("everywhere");
+  for (const tab of await chrome.tabs.query({}))
+    if (tab.id !== undefined && !tab.discarded && (tab.active || !everywhere))
+      await showStanding(tab.id, tab.url).catch(() => {});
+  await reshow(() => true);
+}
+async function dropPreview(tabId: number) {
+  const all = await previews();
+  if (!all[tabId]) return;
+  delete all[tabId];
+  await setPreviews(all);
 }
 
 async function applyTo(
@@ -180,9 +351,7 @@ async function applyTo(
   appearance: AppearanceChoice,
 ) {
   await ensureEngine(tabId);
-  const status = await sendTheme(tabId, ref, theme, appearance);
-  updateBadge(tabId, status.applied ? theme : undefined, status.appearance);
-  return status;
+  return sendTheme(tabId, ref, theme, appearance);
 }
 
 async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
@@ -208,8 +377,6 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
 async function followItems(changed: Changed, except?: number) {
   const fonts = await fontChoice();
   let fontsMoved = false;
-  const all = await previews();
-  const sites = (await local("sites")) ?? {};
   for (const { kind, item } of changed) {
     if (kind === "fonts") {
       if (fonts.pack?.id === item.id) {
@@ -218,36 +385,16 @@ async function followItems(changed: Changed, except?: number) {
       }
       continue;
     }
-    const theme = item as Theme;
-    const shows = (ref: ThemeRef) => ref.kind === "picked" && ref.id === theme.id;
-    for (const [tabId, preview] of Object.entries(all))
-      if (shows(preview.ref)) {
-        all[tabId] = { ...preview, theme };
-        if (Number(tabId) !== except)
-          applyTo(Number(tabId), preview.ref, theme, preview.appearance).catch(
-            () => {},
-          );
-      }
-    const origins = Object.keys(sites).filter((o) => shows(sites[o].ref));
-    for (const origin of origins) sites[origin].theme = theme;
-    if (origins.length)
-      for (const tab of await chrome.tabs.query({})) {
-        const origin = originOf(tab.url);
-        if (
-          tab.id !== undefined &&
-          tab.id !== except &&
-          origin &&
-          origins.includes(origin) &&
-          !all[tab.id]
-        )
-          applyTo(tab.id, sites[origin].ref, theme, sites[origin].appearance).catch(
-            () => {},
-          );
-      }
+    await replaceTheme(
+      (ref) => ref.kind === "picked" && ref.id === item.id,
+      item as Theme,
+      except,
+    );
   }
-  await setPreviews(all);
-  await chrome.storage.local.set({ sites, ...(fontsMoved ? { fonts } : {}) });
-  if (fontsMoved) await showFonts();
+  if (fontsMoved) {
+    await chrome.storage.local.set({ fonts });
+    await showFonts();
+  }
 }
 
 async function sync(resolution?: Resolution) {
@@ -342,6 +489,9 @@ async function library(quick = false): Promise<Library> {
     picked: picked ?? [],
     community: themes,
     sites: sites ?? {},
+    dayNight: (await local("dayNight")) ?? null,
+    everywhere: (await local("everywhere")) ?? null,
+    systemDark: (await local("systemDark")) ?? false,
     rules: (await local("rules")) ?? {},
     fonts: await fontChoice(),
     packs: (await local("packs")) ?? [],
@@ -364,35 +514,67 @@ async function library(quick = false): Promise<Library> {
 }
 
 /**
- * One registered content script per pinned site, so one site the browser
- * rejects can't stop the others. Sites without granted access are skipped.
+ * Content scripts for pages that load themed: one pair for every site, or one
+ * pair per pinned site, so one site the browser rejects can't stop the others.
+ * Sites without granted access are skipped.
  */
 async function syncPinnedScripts() {
   const sites = (await local("sites")) ?? {};
-  const wanted = new Map<string, string>();
-  for (const origin of Object.keys(sites)) {
-    const pattern = sitePattern(origin);
-    if (await chrome.permissions.contains({ origins: [pattern] }))
-      wanted.set(
-        `${PINNED_SCRIPT}-${pattern.replace(/[^a-z0-9]/gi, "_")}`,
-        pattern,
-      );
+  const wanted = new Map<string, { matches: string[]; excludeMatches: string[] }>();
+  const base = await server();
+  if (
+    (await local("everywhere")) &&
+    (await chrome.permissions.contains({ origins: EVERY_SITE }))
+  )
+    // ThemeSpace itself is never themed, unless a person pinned it.
+    wanted.set(`${PINNED_SCRIPT}-everywhere`, {
+      matches: EVERY_SITE,
+      excludeMatches: sites[base] ? [] : [sitePattern(base)],
+    });
+  else
+    for (const origin of Object.keys(sites)) {
+      const pattern = sitePattern(origin);
+      if (await chrome.permissions.contains({ origins: [pattern] }))
+        wanted.set(
+          `${PINNED_SCRIPT}-${pattern.replace(/[^a-z0-9]/gi, "_")}`,
+          { matches: [pattern], excludeMatches: [] },
+        );
+    }
+  const scripts = new Map<string, chrome.scripting.RegisteredContentScript>();
+  for (const [id, where] of wanted) {
+    scripts.set(id, { id, ...where, js: [ENGINE], runAt: "document_idle" });
+    scripts.set(`${id}-early`, {
+      id: `${id}-early`,
+      ...where,
+      js: [EARLY],
+      runAt: "document_start",
+    });
   }
+  const list = (value?: string[]) => [...(value ?? [])].sort().join();
   const existing = await chrome.scripting.getRegisteredContentScripts();
+  const fresh = new Set(
+    existing
+      .filter((s) => {
+        const next = scripts.get(s.id);
+        return (
+          next &&
+          list(next.matches) === list(s.matches) &&
+          list(next.excludeMatches) === list(s.excludeMatches)
+        );
+      })
+      .map((s) => s.id),
+  );
   const stale = existing
     .map((s) => s.id)
-    .filter((id) => id.startsWith(PINNED_SCRIPT) && !wanted.has(id));
+    .filter((id) => id.startsWith(PINNED_SCRIPT) && !fresh.has(id));
   if (stale.length)
     await chrome.scripting.unregisterContentScripts({ ids: stale });
-  const have = new Set(existing.map((s) => s.id));
-  for (const [id, pattern] of wanted)
-    if (!have.has(id))
+  for (const [id, script] of scripts)
+    if (!fresh.has(id))
       try {
-        await chrome.scripting.registerContentScripts([
-          { id, matches: [pattern], js: [ENGINE], runAt: "document_idle" },
-        ]);
+        await chrome.scripting.registerContentScripts([script]);
       } catch (error) {
-        console.warn("ThemeSpace couldn't register", pattern, error);
+        console.warn("ThemeSpace couldn't register", script.matches, error);
       }
 }
 
@@ -410,11 +592,20 @@ async function tabState(tabId: number): Promise<TabState> {
   } catch {
     /* engine not injected yet */
   }
+  const look = preview ?? (await standing(origin));
+  const shown =
+    look &&
+    settle(
+      look,
+      await local("dayNight"),
+      (await local("systemDark")) ?? false,
+    );
   return {
     origin,
     supported: Boolean(origin),
     status,
     assignment: origin ? (sites[origin] ?? null) : null,
+    shown: shown ? { ref: shown.ref, theme: shown.theme } : null,
     rules: origin ? parseRules((await local("rules"))?.[origin]) : [],
     preview: preview
       ? {
@@ -431,31 +622,7 @@ async function studioChanged(theme: Theme) {
   await chrome.storage.local.set({
     studio: { theme, at: new Date().toISOString() },
   });
-  const all = await previews();
-  const sites = (await local("sites")) ?? {};
-  for (const [tabId, preview] of Object.entries(all))
-    if (preview.ref.kind === "studio") {
-      all[tabId] = { ...preview, theme };
-      applyTo(Number(tabId), preview.ref, theme, preview.appearance).catch(
-        () => {},
-      );
-    }
-  await setPreviews(all);
-  let changed = false;
-  for (const site of Object.values(sites))
-    if (site.ref.kind === "studio") {
-      site.theme = theme;
-      changed = true;
-    }
-  if (changed) {
-    await chrome.storage.local.set({ sites });
-    for (const tab of await chrome.tabs.query({})) {
-      const origin = originOf(tab.url);
-      const site = origin && sites[origin];
-      if (tab.id && site && site.ref.kind === "studio" && !all[tab.id])
-        applyTo(tab.id, site.ref, theme, site.appearance).catch(() => {});
-    }
-  }
+  await locked(() => replaceTheme((ref) => ref.kind === "studio", theme));
 }
 
 /** Change the fonts wherever a theme is showing; themes themselves stay put. */
@@ -532,9 +699,7 @@ async function handle(
       return status;
     }
     case "revert": {
-      const all = await previews();
-      delete all[message.tabId];
-      await setPreviews(all);
+      await locked(() => dropPreview(message.tabId));
       await ensureEngine(message.tabId);
       const res = await send(message.tabId, { type: "ts:revert" });
       updateBadge(message.tabId);
@@ -546,21 +711,10 @@ async function handle(
       if (message.active) {
         return send(tabId, { type: "ts:revert" });
       }
-      const all = await previews();
-      const prev = all[tabId];
-      if (prev)
-        return applyTo(tabId, prev.ref, prev.theme, prev.appearance);
-      const tab = await chrome.tabs.get(tabId);
-      const origin = originOf(tab.url);
-      const site = origin ? ((await local("sites")) ?? {})[origin] : null;
-      if (site) {
-        const theme =
-          site.ref.kind === "studio"
-            ? ((await local("studio"))?.theme ?? site.theme)
-            : site.theme;
-        return applyTo(tabId, site.ref, theme, site.appearance);
-      }
-      return null;
+      const look = await lookFor(tabId);
+      return look
+        ? applyTo(tabId, look.ref, look.theme, look.appearance)
+        : null;
     }
     case "scan": {
       // The engine keeps the site's own colors from before any theme, so scanning never reverts.
@@ -652,18 +806,8 @@ async function handle(
       let siteCount = 0;
       for (const [origin, raw] of Object.entries(message.sites ?? {})) {
         if (!originOf(origin) || !raw || typeof raw !== "object") continue;
-        const entry = raw as Partial<SiteAssignment>;
         try {
-          const validTheme = parseTheme(entry.theme);
-          const appearance: AppearanceChoice =
-            entry.appearance === "dark" || entry.appearance === "light"
-              ? entry.appearance
-              : "auto";
-          const ref: ThemeRef =
-            entry.ref && typeof entry.ref === "object" && "kind" in entry.ref
-              ? (entry.ref as ThemeRef)
-              : { kind: "picked", id: validTheme.id };
-          existingSites[origin] = { ref, theme: validTheme, appearance };
+          existingSites[origin] = parseLook(raw);
           siteCount++;
         } catch {
           /* skip invalid site entries */
@@ -688,6 +832,14 @@ async function handle(
         } catch {
           /* skip invalid packs */
         }
+      if (message.dayNight)
+        try {
+          const dayNight = parseDayNight(message.dayNight);
+          await chrome.storage.local.set({ dayNight });
+          await setTurn();
+        } catch {
+          /* skip an invalid pair */
+        }
       if (message.fonts) await showFonts();
       await syncPinnedScripts();
       return { pickedCount, siteCount };
@@ -702,10 +854,16 @@ async function handle(
       if (
         !message.assignment &&
         !Object.keys(sites).some((o) => sitePattern(o) === pattern) &&
+        !(await local("everywhere")) &&
         !(chrome.runtime.getManifest().host_permissions ?? []).includes(pattern)
       )
         await chrome.permissions
-          .remove({ origins: [pattern] })
+          .remove({
+            // Access to every site can outlast that setting, for pinned sites' sake.
+            origins: Object.keys(sites).length
+              ? [pattern]
+              : [pattern, ...EVERY_SITE],
+          })
           .catch(() => false);
       await syncPinnedScripts();
       return sites[message.origin] ?? null;
@@ -750,15 +908,58 @@ async function handle(
       const tabId = sender.tab?.id;
       const origin = originOf(sender.tab?.url ?? sender.url);
       if (tabId === undefined || !origin || injecting.has(tabId)) return null;
-      const site = ((await local("sites")) ?? {})[origin];
-      if (site && sender.frameId === 0) {
-        const theme =
-          site.ref.kind === "studio"
-            ? ((await local("studio"))?.theme ?? site.theme)
-            : site.theme;
-        const status = await sendTheme(tabId, site.ref, theme, site.appearance);
-        updateBadge(tabId, theme, status.appearance);
-      }
+      if (sender.frameId !== 0) return null;
+      if (typeof message.dark === "boolean") await setScheme(message.dark);
+      const look = await standing(origin);
+      return look
+        ? sendTheme(tabId, look.ref, look.theme, look.appearance)
+        : null;
+    }
+    case "scheme":
+      // Only a whole page knows the device's setting; a frame has its parent's.
+      if (sender.tab && sender.frameId !== 0) return null;
+      await setScheme(message.dark === true);
+      return null;
+    case "set-day-night": {
+      const dayNight = parseDayNight(message.dayNight);
+      await locked(() => chrome.storage.local.set({ dayNight }));
+      await setTurn();
+      await reshow(isDayNight);
+      return null;
+    }
+    case "set-everywhere": {
+      const look = message.everywhere && parseLook(message.everywhere);
+      await locked(async () => {
+        const except = (await local("everywhere"))?.except ?? [];
+        if (look)
+          await chrome.storage.local.set({ everywhere: { ...look, except } });
+        else await chrome.storage.local.remove("everywhere");
+      });
+      // Give access back, unless pinned sites were covered by it.
+      if (!look && !Object.keys((await local("sites")) ?? {}).length)
+        await chrome.permissions
+          .remove({ origins: EVERY_SITE })
+          .catch(() => false);
+      await syncPinnedScripts();
+      await showStandingEverywhere();
+      return null;
+    }
+    case "except": {
+      if (originOf(message.origin) !== message.origin)
+        throw new Error("This page can't be an exception.");
+      await locked(async () => {
+        const everywhere = await local("everywhere");
+        if (!everywhere) return;
+        const except = everywhere.except.filter((o) => o !== message.origin);
+        if (message.on) except.push(message.origin);
+        await chrome.storage.local.set({ everywhere: { ...everywhere, except } });
+      });
+      for (const tab of await chrome.tabs.query({}))
+        if (tab.id !== undefined && originOf(tab.url) === message.origin) {
+          const id = tab.id;
+          if (message.on) await locked(() => dropPreview(id));
+          await showStanding(id, tab.url).catch(() => {});
+        }
       return null;
     }
     case "site-appearance-changed": {
@@ -767,7 +968,18 @@ async function handle(
       const next = message.appearance;
       if (next !== "dark" && next !== "light") return null;
       const all = await previews();
-      let activeTheme: Theme | undefined;
+      // Day & night decides the mode; a site's own switch counts until it turns.
+      const shown = await lookFor(tabId, sender.tab?.url ?? sender.url);
+      if (shown && isDayNight(shown)) {
+        const { theme } = settle(
+          shown,
+          await local("dayNight"),
+          (await local("systemDark")) ?? false,
+        );
+        updateBadge(tabId, theme, next);
+        return null;
+      }
+      let activeTheme = shown?.theme;
       if (all[tabId]) {
         all[tabId] = { ...all[tabId], appearance: next };
         activeTheme = all[tabId].theme;
@@ -808,6 +1020,7 @@ async function handle(
       if (!/^https?:$/.test(url.protocol))
         throw new Error("Use an http(s) address.");
       await chrome.storage.local.set({ server: url.origin });
+      await syncPinnedScripts();
       return url.origin;
     }
   }
@@ -850,20 +1063,35 @@ chrome.tabs.onUpdated.addListener(async (tabId, info) => {
     updateBadge(tabId);
     if (open) return;
   }
-  await locked(async () => {
-    const all = await previews();
-    if (!all[tabId]) return;
-    delete all[tabId];
-    await setPreviews(all);
-  });
+  await locked(() => dropPreview(tabId));
+});
+chrome.tabs.onActivated.addListener(async ({ tabId }) => {
+  if (!(await local("everywhere"))) return;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  // Tabs open since before it was switched on.
+  if (tab?.status === "complete")
+    await showStanding(tabId, tab.url, true).catch(() => {});
+});
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name !== TURN) return;
+  await reshow(isDayNight);
+  await setTurn();
+});
+let early: ReturnType<typeof setTimeout> | undefined;
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (
+    area !== "local" ||
+    !["sites", "everywhere", "dayNight", "server"].some((k) => k in changes)
+  )
+    return;
+  clearTimeout(early);
+  early = setTimeout(() => void writeEarly(), 50);
 });
 chrome.tabs.onRemoved.addListener(async (tabId) => {
-  await locked(() => setPanel(tabId, false));
-  const all = await previews();
-  if (all[tabId]) {
-    delete all[tabId];
-    await setPreviews(all);
-  }
+  await locked(async () => {
+    await setPanel(tabId, false);
+    await dropPreview(tabId);
+  });
 });
 
 function setupContextMenus() {
@@ -896,9 +1124,7 @@ async function toggleTab(tabId: number, url?: string) {
       type: "ts:status",
     });
     if (reply?.applied) {
-      const all = await previews();
-      delete all[tabId];
-      await setPreviews(all);
+      await locked(() => dropPreview(tabId));
       await send(tabId, { type: "ts:revert" });
       updateBadge(tabId);
       return;
@@ -906,14 +1132,9 @@ async function toggleTab(tabId: number, url?: string) {
   } catch {
     /* not applied yet */
   }
-  const sites = (await local("sites")) ?? {};
-  const site = sites[origin];
-  if (site) {
-    const theme =
-      site.ref.kind === "studio"
-        ? ((await local("studio"))?.theme ?? site.theme)
-        : site.theme;
-    await applyTo(tabId, site.ref, theme, site.appearance).catch(() => {});
+  const look = await standing(origin);
+  if (look) {
+    await applyTo(tabId, look.ref, look.theme, look.appearance).catch(() => {});
     return;
   }
   const studio = await local("studio");
@@ -940,16 +1161,22 @@ async function pickupTab(tabId: number, url?: string) {
 
 chrome.runtime.onInstalled.addListener(() => {
   void migrateStored();
+  void writeEarly();
+  void setTurn();
   void syncPinnedScripts();
   setupContextMenus();
 });
 chrome.runtime.onStartup.addListener(() => {
+  void setTurn();
   void syncPinnedScripts();
   setupContextMenus();
 });
 chrome.permissions.onRemoved.addListener(() => void syncPinnedScripts());
 // The popup can close while the permission prompt is open; finish pinning here.
-chrome.permissions.onAdded.addListener(() => void syncPinnedScripts());
+chrome.permissions.onAdded.addListener(async () => {
+  await syncPinnedScripts();
+  if (await local("everywhere")) await showStandingEverywhere();
+});
 
 chrome.contextMenus?.onClicked.addListener((info, tab) => {
   if (info.menuItemId === "themespace-studio") {

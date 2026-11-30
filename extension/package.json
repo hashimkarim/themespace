@@ -15,6 +15,7 @@
     "pack:web": "node scripts/build.mjs --pack ../web/public/downloads",
     "pack:store": "node scripts/build.mjs --pack dist/store --source dist/store/themespace-companion-source.zip",
     "store:assets": "npm run build:dev && node scripts/capture-store-assets.mjs && npm run pack:store",
+    "e2e:everywhere": "npm run build:dev && node tests/e2e-everywhere.mjs",
     "e2e:sync": "npm run build:dev && node tests/e2e-sync.mjs"
   },
   "devDependencies": {

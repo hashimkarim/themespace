@@ -64,7 +64,7 @@ const manifest = (browser) => ({
     default_icon: { 16: "icons/icon-16.png", 32: "icons/icon-32.png" },
   },
   // activeTab covers one-off previews and scans; per-site access is asked for only when pinning.
-  permissions: ["storage", "activeTab", "scripting", "contextMenus"],
+  permissions: ["storage", "activeTab", "scripting", "contextMenus", "alarms"],
   host_permissions: sites,
   optional_host_permissions: ["https://*/*", "http://*/*"],
   content_scripts: [
@@ -104,6 +104,7 @@ const manifest = (browser) => ({
 const options = {
   entryPoints: {
     background: join(root, "src/background.ts"),
+    early: join(root, "src/content/early.ts"),
     engine: join(root, "src/content/engine.ts"),
     panel: join(root, "src/content/panel.ts"),
     bridge: join(root, "src/bridge.ts"),

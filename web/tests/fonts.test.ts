@@ -8,8 +8,9 @@ import {
   starterPacks,
 } from "../lib/fonts";
 import { existsSync, readFileSync } from "node:fs";
-import { fontCatalog, isFamily, scriptFile } from "../lib/theme";
+import { fontCatalog, isFamily, languages, scriptFile } from "../lib/theme";
 import { describeFontFile, isFontFile } from "../lib/own-fonts";
+import { sameFonts, samples, shuffleFonts } from "../lib/font-samples";
 import { cssVariables } from "../lib/exporters";
 import { planSync } from "../lib/library";
 import {
@@ -221,4 +222,22 @@ test("font files say what they are, whatever they're called", () => {
   assert.ok(isFontFile(bytes(0, 1, 0, 0)));
   assert.ok(isFontFile(new TextEncoder().encode("wOF2....").buffer as ArrayBuffer));
   assert.ok(!isFontFile(new TextEncoder().encode("<svg").buffer as ArrayBuffer));
+});
+
+test("every language has words in its own script, and shuffles only pair real fonts", () => {
+  for (const [script] of languages) {
+    assert.ok(samples[script], script);
+    const font = fontCatalog.find((f) => f.scripts.some(([s]) => s === script))!;
+    const range = font.scripts.find(([s]) => s === script)![1];
+    const spans = range.split(",").map((r) => r.replace("U+", "").split("-").map((h) => parseInt(h, 16)));
+    for (const text of [samples[script].heading, samples[script].body])
+      assert.ok([...text].some((c) => spans.some(([a, b = a]) => c.codePointAt(0)! > 255 && c.codePointAt(0)! >= a && c.codePointAt(0)! <= b)), `${script}: ${text}`);
+  }
+  const pools = { text: ["A", "B"], heading: ["A", "B", "C"], mono: ["M"] };
+  for (let i = 0; i <= 10; i++) {
+    const f = shuffleFonts(pools, () => i / 10);
+    assert.ok(pools.text.includes(f.body!) && f.heading !== f.body && f.heading && f.mono === "M");
+  }
+  assert.ok(sameFonts({ body: "A", mono: "M" }, { mono: "M", body: "A" }));
+  assert.ok(!sameFonts({ body: "A" }, { body: "A", heading: "A" }));
 });

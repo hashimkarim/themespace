@@ -37,6 +37,13 @@ const readRecent = () => {
     return [];
   }
 };
+/** The last few chosen come first next time. */
+export function rememberFont(name: string) {
+  const next = [name, ...readRecent().filter((n) => n !== name)].slice(0, 4);
+  try {
+    localStorage.setItem(RECENT, JSON.stringify(next));
+  } catch {}
+}
 export const fontLabel = (name: string) =>
   ({
     "system-ui": "System sans",
@@ -44,29 +51,40 @@ export const fontLabel = (name: string) =>
     "ui-monospace": "System mono",
   })[name] ?? name;
 
-/** A font chooser where every name is set in its own face. */
-export function FontPicker({
+/** Every font, each name set in its own face, and the person's own. */
+export function FontBrowser({
   label,
   value,
   none,
   category = "all",
-  onValueChange,
+  focus = false,
+  script: givenScript,
+  onScript,
+  onTry,
+  onChoose,
 }: {
   label: string;
   value?: string;
   /** What having no font means here. */
   none: string;
   category?: FontCategory | "all";
-  onValueChange: (family?: string) => void;
+  focus?: boolean;
+  /** The language, when something else shows it too. */
+  script?: string;
+  onScript?: (script: string) => void;
+  /** Looking at a font, before choosing one. */
+  onTry?: (family?: string) => void;
+  onChoose: (family?: string) => void;
 }) {
   const id = useId();
-  const [open, setOpen] = useState(false),
-    [query, setQuery] = useState(""),
+  const [query, setQuery] = useState(""),
     [group, setGroup] = useState<Group>(category),
-    [script, setScript] = useState(""),
+    [ownScript, setOwnScript] = useState(""),
     [problem, setProblem] = useState(""),
     [cursor, setCursor] = useState(0),
-    [recent, setRecent] = useState<string[]>([]);
+    [recent] = useState<string[]>(readRecent);
+  const script = givenScript ?? ownScript;
+  const setScript = onScript ?? setOwnScript;
   const list = useRef<HTMLDivElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const own = useOwnFonts();
@@ -106,36 +124,207 @@ export function FontPicker({
       ),
     );
   };
+  const to = (i: number) => {
+    setCursor(i);
+    if (i < rows.length) onTry?.(rows[i]);
+  };
+  // Follow the keyboard inside the list, without moving the page around it.
   useEffect(() => {
-    if (open)
-      list.current
-        ?.querySelector('[data-cursor="true"]')
-        ?.scrollIntoView({ block: "nearest" });
-  }, [open, cursor, rows]);
+    const row = list.current?.querySelector<HTMLElement>(
+      '[data-cursor="true"]',
+    );
+    const box = list.current;
+    if (!row || !box) return;
+    const top = row.offsetTop - box.offsetTop;
+    if (top < box.scrollTop) box.scrollTop = top;
+    else if (top + row.offsetHeight > box.scrollTop + box.clientHeight)
+      box.scrollTop = top + row.offsetHeight - box.clientHeight;
+  }, [cursor, rows]);
   const choose = (name?: string) => {
-    if (name) {
-      const next = [name, ...recent.filter((n) => n !== name)].slice(0, 4);
-      try {
-        localStorage.setItem(RECENT, JSON.stringify(next));
-      } catch {}
-    }
-    onValueChange(name);
-    setOpen(false);
+    if (name) rememberFont(name);
+    onChoose(name);
   };
   return (
-    <Popover.Root
-      open={open}
-      onOpenChange={(next) => {
-        if (next) {
-          setRecent(readRecent());
-          setQuery("");
-          setGroup(category);
+    <div className="font-browser">
+      <div className="search-field compact">
+        <Search size={13} />
+        <input
+          autoFocus={focus}
+          role="combobox"
+          aria-expanded
+          aria-controls={`${id}-list`}
+          aria-activedescendant={`${id}-${cursor}`}
+          aria-label={`Search fonts for ${label}`}
+          placeholder={`Search ${fontCatalog.length} fonts`}
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setCursor(0);
+          }}
+          onKeyDown={(e) => {
+            const step = {
+              ArrowDown: 1,
+              ArrowUp: -1,
+              PageDown: 8,
+              PageUp: -8,
+            }[e.key];
+            if (step) {
+              e.preventDefault();
+              to(Math.max(0, Math.min(rows.length - 1, cursor + step)));
+            } else if (e.key === "Enter" && cursor < rows.length) {
+              e.preventDefault();
+              choose(rows[cursor]);
+            }
+          }}
+        />
+      </div>
+      <div className="font-groups" role="group" aria-label="Kind of font">
+        {fontCategories.map(([key, text]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={!query && group === key}
+            onClick={() => {
+              setGroup(key);
+              setQuery("");
+              setCursor(0);
+            }}
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+      <select
+        hidden={group === "own" && !query}
+        className="font-language"
+        aria-label="Language"
+        value={script}
+        onChange={(e) => {
+          setScript(e.target.value);
           setCursor(0);
-          setProblem("");
-        }
-        setOpen(next);
-      }}
-    >
+        }}
+      >
+        <option value="">Any language</option>
+        {languages.map(([key, text]) => (
+          <option key={key} value={key}>
+            {text}
+          </option>
+        ))}
+      </select>
+      <div
+        ref={list}
+        id={`${id}-list`}
+        className="font-list"
+        role="listbox"
+        aria-label="Fonts"
+      >
+        {rows.map((name, i) => (
+          <button
+            key={`${name ?? ""}:${i}`}
+            id={`${id}-${i}`}
+            type="button"
+            role="option"
+            tabIndex={-1}
+            aria-selected={value === name}
+            data-cursor={i === cursor}
+            onPointerMove={() => i !== cursor && to(i)}
+            onClick={() => choose(name)}
+          >
+            <span style={name ? { fontFamily: fontVariable(name) } : undefined}>
+              {name ? fontLabel(name) : none}
+            </span>
+            {value === name && <Check size={14} />}
+            {name &&
+              query &&
+              isOwnFont(name) &&
+              !own.added.includes(name) &&
+              !own.installed.includes(name) && (
+                <small className="muted">If installed</small>
+              )}
+          </button>
+        ))}
+        {!rows.length && (
+          <p className="small muted">
+            {group === "own" && !query
+              ? "Add font files, or type the name of one that's installed."
+              : "No fonts match."}
+          </p>
+        )}
+      </div>
+      {problem && (
+        <p className="error-text small" role="alert">
+          {problem}
+        </p>
+      )}
+      {group === "own" && (
+        <div className="font-own">
+          <input
+            ref={files}
+            type="file"
+            hidden
+            multiple
+            accept=".woff2,.woff,.ttf,.otf"
+            aria-label="Font files"
+            onChange={(e) => {
+              const chosen = [...(e.target.files ?? [])];
+              e.target.value = "";
+              if (chosen.length) attempt(() => addFonts(chosen));
+            }}
+          />
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => files.current?.click()}
+          >
+            Add font files
+          </button>
+          {canListInstalled() && (
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => attempt(listInstalled)}
+            >
+              Show installed
+            </button>
+          )}
+          {own.added.map((name) => (
+            <button
+              key={name}
+              type="button"
+              className="font-remove"
+              aria-label={`Remove ${name}`}
+              onClick={() => attempt(() => deleteFont(name))}
+            >
+              <X size={12} />
+              {name}
+            </button>
+          ))}
+          <p className="small muted">
+            Added fonts stay in this browser. Themes only remember their names.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A button that shows the chosen font, and the browser in a popover. */
+export function FontPicker({
+  label,
+  value,
+  none,
+  category = "all",
+  onValueChange,
+}: {
+  label: string;
+  value?: string;
+  none: string;
+  category?: FontCategory | "all";
+  onValueChange: (family?: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         className="app-select-trigger font-trigger"
         aria-label={label}
@@ -153,169 +342,17 @@ export function FontPicker({
           collisionPadding={12}
           aria-label={label}
         >
-          <div className="search-field compact">
-            <Search size={13} />
-            <input
-              autoFocus
-              role="combobox"
-              aria-expanded
-              aria-controls={`${id}-list`}
-              aria-activedescendant={`${id}-${cursor}`}
-              aria-label={`Search fonts for ${label}`}
-              placeholder={`Search ${fontCatalog.length} fonts`}
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setCursor(0);
-              }}
-              onKeyDown={(e) => {
-                const move = {
-                  ArrowDown: 1,
-                  ArrowUp: -1,
-                  PageDown: 8,
-                  PageUp: -8,
-                }[e.key];
-                if (move) {
-                  e.preventDefault();
-                  setCursor((c) =>
-                    Math.max(0, Math.min(rows.length - 1, c + move)),
-                  );
-                } else if (e.key === "Enter" && cursor < rows.length) {
-                  e.preventDefault();
-                  choose(rows[cursor]);
-                }
-              }}
-            />
-          </div>
-          <div className="font-groups" role="group" aria-label="Kind of font">
-            {fontCategories.map(([key, text]) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={!query && group === key}
-                onClick={() => {
-                  setGroup(key);
-                  setQuery("");
-                  setCursor(0);
-                }}
-              >
-                {text}
-              </button>
-            ))}
-          </div>
-          <select
-            hidden={group === "own" && !query}
-            className="font-language"
-            aria-label="Language"
-            value={script}
-            onChange={(e) => {
-              setScript(e.target.value);
-              setCursor(0);
+          <FontBrowser
+            focus
+            label={label}
+            value={value}
+            none={none}
+            category={category}
+            onChoose={(family) => {
+              onValueChange(family);
+              setOpen(false);
             }}
-          >
-            <option value="">Any language</option>
-            {languages.map(([key, text]) => (
-              <option key={key} value={key}>
-                {text}
-              </option>
-            ))}
-          </select>
-          <div
-            ref={list}
-            id={`${id}-list`}
-            className="font-list"
-            role="listbox"
-            aria-label="Fonts"
-          >
-            {rows.map((name, i) => (
-              <button
-                key={`${name ?? ""}:${i}`}
-                id={`${id}-${i}`}
-                type="button"
-                role="option"
-                tabIndex={-1}
-                aria-selected={value === name}
-                data-cursor={i === cursor}
-                onPointerMove={() => i !== cursor && setCursor(i)}
-                onClick={() => choose(name)}
-              >
-                <span
-                  style={name ? { fontFamily: fontVariable(name) } : undefined}
-                >
-                  {name ? fontLabel(name) : none}
-                </span>
-                {value === name && <Check size={14} />}
-                {name &&
-                  query &&
-                  isOwnFont(name) &&
-                  !own.added.includes(name) &&
-                  !own.installed.includes(name) && (
-                    <small className="muted">If installed</small>
-                  )}
-              </button>
-            ))}
-            {!rows.length && (
-              <p className="small muted">
-                {group === "own" && !query
-                  ? "Add font files, or type the name of one that's installed."
-                  : "No fonts match."}
-              </p>
-            )}
-          </div>
-          {problem && (
-            <p className="error-text small" role="alert">
-              {problem}
-            </p>
-          )}
-          {group === "own" && (
-            <div className="font-own">
-              <input
-                ref={files}
-                type="file"
-                hidden
-                multiple
-                accept=".woff2,.woff,.ttf,.otf"
-                aria-label="Font files"
-                onChange={(e) => {
-                  const chosen = [...(e.target.files ?? [])];
-                  e.target.value = "";
-                  if (chosen.length) attempt(() => addFonts(chosen));
-                }}
-              />
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={() => files.current?.click()}
-              >
-                Add font files
-              </button>
-              {canListInstalled() && (
-                <button
-                  type="button"
-                  className="secondary-button"
-                  onClick={() => attempt(listInstalled)}
-                >
-                  Show installed
-                </button>
-              )}
-              {own.added.map((name) => (
-                <button
-                  key={name}
-                  type="button"
-                  className="font-remove"
-                  aria-label={`Remove ${name}`}
-                  onClick={() => attempt(() => deleteFont(name))}
-                >
-                  <X size={12} />
-                  {name}
-                </button>
-              ))}
-              <p className="small muted">
-                Added fonts stay in this browser. Themes only remember their
-                names.
-              </p>
-            </div>
-          )}
+          />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

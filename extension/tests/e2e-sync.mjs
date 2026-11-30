@@ -135,18 +135,18 @@ try {
   // The site's own pack editor and Studio.
   await site.goto(base + "/fonts", { waitUntil: "load" });
   await site.waitForTimeout(3000);
-  await site.getByRole("button", { name: "Make a font pack" }).click();
+  await site.getByRole("button", { name: "New pack" }).click();
   await site.getByLabel("Pack name").fill("Site made");
-  await site.getByLabel("Headings font").click();
+  await site.getByRole("button", { name: "Headings font", exact: true }).click();
   await site.getByRole("combobox", { name: /Search fonts/ }).fill("Space Grotesk");
   await site.getByRole("option", { name: "Space Grotesk", exact: true }).click();
   await site.getByRole("button", { name: "Save pack" }).click();
-  await site.getByRole("button", { name: "Edit Site made" }).waitFor();
-  await site.getByRole("button", { name: "Publish Site made" }).click();
-  await site.getByText("From the community").waitFor();
-  await site.getByRole("button", { name: "Use Site made on this site" }).first().click();
+  await site.getByRole("button", { name: "Try Site made" }).first().waitFor();
+  await site.getByRole("button", { name: "Publish", exact: true }).click();
+  await site.getByRole("heading", { name: "Community" }).waitFor();
+  await site.getByRole("button", { name: "Use on this site" }).click();
   assert.match(await site.evaluate(() => getComputedStyle(document.querySelector("h1")).fontFamily), /Space Grotesk/);
-  await site.getByRole("button", { name: /^Attach Site made/ }).first().click();
+  await site.getByRole("button", { name: /^Attach to/ }).click();
   await site.screenshot({ path: process.env.SHOT ?? join(tmpdir(), "fonts-page.png"), fullPage: true });
   await call({ type: "sync" });
   assert.equal((await lib()).packs[0].name, "Site made");

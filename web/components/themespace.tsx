@@ -1026,7 +1026,9 @@ export function ThemeSpace({
             {loaded && <AccountButton />}
           </div>
         </header>
-        <main className="main-shell">
+        <main
+          className={`main-shell${view === "fonts" ? " main-shell-fit" : ""}`}
+        >
           {draftChoice && (
             <section
               className="panel draft-choice"
@@ -1828,13 +1830,11 @@ export function ThemeSpace({
               community={communityPacks}
               error={library.error || packsError}
               signedIn={!!user}
-              activeId={
-                settings.fonts.mode === "pack"
-                  ? settings.fonts.pack?.id
-                  : undefined
+              activePack={
+                settings.fonts.mode === "pack" ? settings.fonts.pack : undefined
               }
-              themeName={theme.name}
-              themePackId={theme.fontPack?.id}
+              theme={theme}
+              appearance={appearance}
               onSave={async (pack) => {
                 await library.save("fonts", pack);
                 // What's using the pack here follows the edit.

@@ -980,7 +980,9 @@ export function ThemeSpace({
       beforeSignOut={beforeSignOut}
       onSessionTransition={setAuthTransition}
     >
-      <div className={`site-shell ${view === "studio" ? "studio-shell" : ""}`}>
+      <div
+        className={`site-shell ${view === "studio" ? "studio-shell" : view === "fonts" ? "fit-shell" : ""}`}
+      >
         <header className="site-header">
           <Link
             className="brand"

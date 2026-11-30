@@ -460,98 +460,6 @@ export function FontPacksPage({
             />
           </div>
         </div>
-        <div className="fit-bar">
-          <input
-            className="fit-name"
-            aria-label="Pack name"
-            maxLength={80}
-            value={pack.name}
-            onChange={(e) =>
-              setHistory((all) => [
-                ...all.slice(0, -1),
-                {
-                  ...(saved || pack.author === "You"
-                    ? pack
-                    : changed(pack.fonts)),
-                  name: e.target.value,
-                },
-              ])
-            }
-          />
-          <div className="fit-bar-tools">
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Undo"
-              title="Undo"
-              disabled={history.length < 2}
-              onClick={undo}
-            >
-              <Undo2 size={16} />
-            </button>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() =>
-                show(
-                  changed(
-                    shuffleFonts({
-                      text: ofKind("sans", "serif"),
-                      heading: ofKind("sans", "serif", "display"),
-                      mono: ofKind("mono"),
-                    }),
-                  ),
-                )
-              }
-            >
-              <Shuffle size={14} />
-              Shuffle
-            </button>
-          </div>
-          <div className="fit-actions">
-            <button
-              type="button"
-              className="secondary-button"
-              aria-pressed={onSite}
-              disabled={empty}
-              onClick={() => onUse(onSite ? null : pack)}
-            >
-              {onSite && <Check size={14} />}
-              {onSite ? "On this site" : "Use on this site"}
-            </button>
-            <button
-              type="button"
-              className="secondary-button"
-              aria-pressed={onTheme}
-              disabled={empty}
-              onClick={() => onAttach(onTheme ? null : pack)}
-            >
-              {onTheme && <Check size={14} />}
-              {onTheme ? `On ${theme.name}` : `Attach to ${theme.name}`}
-            </button>
-            {saved && !unsaved ? (
-              <button
-                type="button"
-                className="primary-button"
-                disabled={!signedIn}
-                title={signedIn ? undefined : "Sign in to publish"}
-                onClick={() => attempt(() => onPublish(saved))}
-              >
-                <Globe2 size={14} />
-                Publish
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="primary-button"
-                disabled={empty || !pack.name.trim()}
-                onClick={() => attempt(save)}
-              >
-                Save pack
-              </button>
-            )}
-          </div>
-        </div>
       </section>
 
       <aside className="fit-shelf" aria-label="Font library">
@@ -690,6 +598,98 @@ export function FontPacksPage({
           </div>
         )}
       </aside>
+      <div className="fit-bar">
+        <input
+          className="fit-name"
+          aria-label="Pack name"
+          maxLength={80}
+          value={pack.name}
+          onChange={(e) =>
+            setHistory((all) => [
+              ...all.slice(0, -1),
+              {
+                ...(saved || pack.author === "You"
+                  ? pack
+                  : changed(pack.fonts)),
+                name: e.target.value,
+              },
+            ])
+          }
+        />
+        <div className="fit-bar-tools">
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Undo"
+            title="Undo"
+            disabled={history.length < 2}
+            onClick={undo}
+          >
+            <Undo2 size={16} />
+          </button>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() =>
+              show(
+                changed(
+                  shuffleFonts({
+                    text: ofKind("sans", "serif"),
+                    heading: ofKind("sans", "serif", "display"),
+                    mono: ofKind("mono"),
+                  }),
+                ),
+              )
+            }
+          >
+            <Shuffle size={14} />
+            Shuffle
+          </button>
+        </div>
+        <div className="fit-actions">
+          <button
+            type="button"
+            className="secondary-button"
+            aria-pressed={onSite}
+            disabled={empty}
+            onClick={() => onUse(onSite ? null : pack)}
+          >
+            {onSite && <Check size={14} />}
+            {onSite ? "On this site" : "Use on this site"}
+          </button>
+          <button
+            type="button"
+            className="secondary-button"
+            aria-pressed={onTheme}
+            disabled={empty}
+            onClick={() => onAttach(onTheme ? null : pack)}
+          >
+            {onTheme && <Check size={14} />}
+            {onTheme ? `On ${theme.name}` : `Attach to ${theme.name}`}
+          </button>
+          {saved && !unsaved ? (
+            <button
+              type="button"
+              className="primary-button"
+              disabled={!signedIn}
+              title={signedIn ? undefined : "Sign in to publish"}
+              onClick={() => attempt(() => onPublish(saved))}
+            >
+              <Globe2 size={14} />
+              Publish
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="primary-button"
+              disabled={empty || !pack.name.trim()}
+              onClick={() => attempt(save)}
+            >
+              Save pack
+            </button>
+          )}
+        </div>
+      </div>
       <div className="fit-drop" aria-hidden>
         <p>Drop to wear it. Font files stay in this browser.</p>
       </div>

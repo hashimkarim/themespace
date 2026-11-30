@@ -2,6 +2,7 @@ import { bundleFiles as generatePackage } from "./package";
 import { type Theme } from "./theme";
 export { zipFiles } from "./archive";
 import themeSource from "./theme.ts?raw";
+import catalogSource from "./font-catalog.ts?raw";
 import targetSource from "./targets.ts?raw";
 import exporterSource from "./exporters.ts?raw";
 import fixtureSource from "./component-fixtures.ts?raw";
@@ -14,6 +15,7 @@ export function bundleFiles(
 ) {
   return generatePackage(source, selected, repository, {
     "theme.ts": themeSource,
+    "font-catalog.ts": catalogSource,
     "targets.ts": targetSource,
     "exporters.ts": exporterSource,
     "package.ts": packageSource,

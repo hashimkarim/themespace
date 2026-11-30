@@ -16,11 +16,6 @@ export type StyleRemap = {
   radius: number | null;
   /** Target CSS values for discovered :root --*radius* custom properties. */
   radiusTokens: Record<string, string>;
-  /** Target CSS font-family strings for sans and mono when changed from the site. */
-  sans: string | null;
-  mono: string | null;
-  /** Target CSS values for discovered :root --*font* custom properties. */
-  fontTokens: Record<string, string>;
   /** Shadow intensity (0 = flat/none), or null when unchanged. */
   shadow: number | null;
   /** Target CSS values for discovered :root --*shadow* custom properties. */
@@ -37,7 +32,7 @@ export type Remap = {
   tokens: Record<string, string>;
   /** New values for any other discovered :root CSS color custom properties (formatted CSS value + hex). */
   customTokens: Record<string, { value: string; hex: string }>;
-  /** Non-color style overrides (radius, fonts, shadows, motion). */
+  /** Non-color style overrides (radius, shadows, motion). */
   style: StyleRemap;
 };
 
@@ -64,9 +59,8 @@ export function planRemap(
   const appearance = appearanceFor(theme, requested);
   const target = resolve(theme, appearance);
   const flip = appearance !== scan.appearance ? -1 : 1;
-  const shift = (role: string, from: string, base: string) => {
-    const to = target[role];
-    if (!to) return from;
+  /** Move `to` by the difference between two site colors. */
+  const offset = (to: string, from: string, base: string) => {
     const t = channels(to),
       a = channels(base),
       c = channels(from);
@@ -76,6 +70,8 @@ export function planRemap(
     const grey = (d[0] + d[1] + d[2]) / 3;
     return toHex(t.map((v, i) => v + d[i] - grey + flip * grey));
   };
+  const shift = (role: string, from: string, base: string) =>
+    target[role] ? offset(target[role], from, base) : from;
   const byChannel: Record<Channel, Anchor[]> = { bg: [], text: [], border: [] };
   for (const anchor of scan.anchors) byChannel[anchor.channel].push(anchor);
   // Borders without their own anchor follow the nearest surface.
@@ -112,15 +108,45 @@ export function planRemap(
   const tokens = Object.fromEntries(
     scan.tokens.map((t) => [t.name, shift(t.role, t.color, t.base)]),
   );
+  // Text placed on the accent, stated outright.
   const onAccentToken =
-    /(?:^|[-_])(?:on[-_](?:accent|primary|brand)|(?:accent|primary)[-_](?:fg|foreground|text|ink)|btn[-_]primary[-_](?:fg|foreground|text))$/i;
-  const accentFgAnchor = scan.theme.modes[scan.appearance]?.overrides?.accentForeground;
+    /(?:^|[-_])(?:on[-_](?:accent|primary|brand)|btn[-_]primary[-_](?:fg|foreground|text))$/i;
+  // Either text on the accent or text in the accent color: only its value tells.
+  const accentTextToken =
+    /(?:^|[-_])(?:accent|primary)[-_](?:fg|foreground|text|ink)$/i;
+  const accentFgAnchor =
+    scan.theme.modes[scan.appearance]?.overrides?.accentForeground;
+  const custom = scan.customTokens ?? [];
+  const tokenColor = (t: (typeof custom)[number]) =>
+    accentFgAnchor &&
+    target.accentForeground &&
+    (onAccentToken.test(t.name) ||
+      (accentTextToken.test(t.name) && distance(t.color, accentFgAnchor) <= 24))
+      ? shift("accentForeground", t.color, accentFgAnchor)
+      : color(t.color, t.channel);
+  // A state shade belongs to its resting color: find the token it varies.
+  const resting = new Map<string, { from: string; to: string; channel?: Channel }>();
+  for (const t of scan.tokens)
+    resting.set(t.name, { from: t.color, to: tokens[t.name] });
+  for (const t of custom)
+    resting.set(t.name, { from: t.color, to: tokenColor(t), channel: t.channel });
+  const stateOf = (t: (typeof custom)[number]) => {
+    const base =
+      /^(.+?)[-_](?:hover|active|pressed)(?:[-_](bg|background|fg|text|border))?$/i.exec(
+        t.name,
+      );
+    if (!base) return undefined;
+    const names = base[2]
+      ? [`${base[1]}-${base[2]}`]
+      : [base[1], `${base[1]}-bg`, `${base[1]}-background`];
+    return names
+      .map((name) => resting.get(name))
+      .find((r) => r && (!r.channel || r.channel === t.channel));
+  };
   const customTokens: Record<string, { value: string; hex: string }> = {};
-  for (const t of scan.customTokens ?? []) {
-    const next =
-      onAccentToken.test(t.name) && accentFgAnchor && target.accentForeground
-        ? shift("accentForeground", t.color, accentFgAnchor)
-        : color(t.color, t.channel);
+  for (const t of custom) {
+    const rest = stateOf(t);
+    const next = rest ? offset(rest.to, t.color, rest.from) : tokenColor(t);
     // Leave unchanged custom properties untouched so applying a site's own scan is exact.
     if (next === t.color) continue;
     const value =
@@ -131,7 +157,6 @@ export function planRemap(
   }
   const styleTokens = scan.styleTokens ?? {
     radius: {},
-    fonts: { sans: [], mono: [] },
     shadows: [],
   };
   const baseRadius = scan.theme.style.radius;
@@ -154,22 +179,6 @@ export function planRemap(
       radiusTokens[name] = `${px}px`;
     }
   }
-  const sans =
-    theme.fonts.sans && theme.fonts.sans !== scan.theme.fonts.sans
-      ? theme.fonts.sans === "system-ui"
-        ? "system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
-        : `"${theme.fonts.sans}", system-ui, -apple-system, sans-serif`
-      : null;
-  const mono =
-    theme.fonts.mono && theme.fonts.mono !== scan.theme.fonts.mono
-      ? theme.fonts.mono === "ui-monospace"
-        ? "ui-monospace, SFMono-Regular, Menlo, monospace"
-        : `"${theme.fonts.mono}", ui-monospace, SFMono-Regular, Menlo, monospace`
-      : null;
-  const fontTokens: Record<string, string> = {};
-  if (sans) for (const name of styleTokens.fonts.sans) fontTokens[name] = sans;
-  if (mono) for (const name of styleTokens.fonts.mono) fontTokens[name] = mono;
-
   const shadow =
     theme.style.shadow !== scan.theme.style.shadow ? theme.style.shadow : null;
   const shadowTokens: Record<string, string> = {};
@@ -187,9 +196,6 @@ export function planRemap(
     style: {
       radius: targetRadius,
       radiusTokens,
-      sans,
-      mono,
-      fontTokens,
       shadow,
       shadowTokens,
       motion,

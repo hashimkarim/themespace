@@ -7,6 +7,8 @@ import {
   type Swatch,
 } from "../core/scan";
 
+/** Custom mode floats over the page but is never part of it. */
+const PANEL = "THEMESPACE-PANEL";
 const skip = new Set([
   "SCRIPT",
   "STYLE",
@@ -22,6 +24,7 @@ const skip = new Set([
   "LINK",
   "HEAD",
   "BR",
+  PANEL,
 ]);
 export const isSkipped = (el: Element) => skip.has(el.tagName);
 
@@ -164,10 +167,11 @@ export const isInput = (el: Element) =>
 
 /** Every element in the document, including open shadow roots. */
 export function* allElements(root: ParentNode = document): Generator<Element> {
-  if (root instanceof Element) yield root;
+  if (root instanceof Element && root.tagName !== PANEL) yield root;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const el = node as Element;
+    if (el.tagName === PANEL) continue;
     yield el;
     if (el.shadowRoot) yield* allElements(el.shadowRoot);
   }
@@ -182,14 +186,17 @@ const swatches = (map: Map<string, number>, limit = 12): Swatch[] =>
     .sort((a, b) => b.weight - a.weight)
     .slice(0, limit);
 
+const pageElementAt = (x: number, y: number) =>
+  document.elementsFromPoint(x, y).find((el) => el.tagName !== PANEL) ?? null;
+
 /** The opaque background actually behind a point on screen. */
 function backgroundAt(x: number, y: number): string | null {
-  for (let el = document.elementFromPoint(x, y); el; el = el.parentElement) {
+  for (let el = pageElementAt(x, y); el; el = el.parentElement) {
     const c = toRgba(getComputedStyle(el).backgroundColor);
     if (c && c.alpha >= 0.9) return c.hex;
   }
   // Nothing opaque: the browser's default canvas shows through.
-  return document.elementFromPoint(x, y) ? "#ffffff" : null;
+  return pageElementAt(x, y) ? "#ffffff" : null;
 }
 
 const bareHslPattern =
@@ -366,7 +373,6 @@ export function collect(limit = 8000): ScanSample {
   const customTokens: Record<string, CustomToken> = {};
   const styleTokens: StyleTokens = {
     radius: {},
-    fonts: { sans: [], mono: [] },
     shadows: [],
   };
   const knownSet = new Set(knownTokens);
@@ -396,7 +402,7 @@ export function collect(limit = 8000): ScanSample {
           continue;
         }
       }
-      // Classify non-color design tokens on :root (radius, font families, shadows).
+      // Classify non-color design tokens on :root (radius, shadows).
       const lower = name.toLowerCase();
       if (
         /(?:^|-)radius(?:$|-)/.test(lower) &&
@@ -404,16 +410,6 @@ export function collect(limit = 8000): ScanSample {
       ) {
         const px = parseRadiusPx(raw, rootPx);
         if (px !== null) styleTokens.radius[name] = px;
-      } else if (
-        /(?:^|-)font(?:$|-)/.test(lower) &&
-        !/(?:weight|size|style|stretch|feature|variation|optical|synthesis|line|track|lead)/.test(
-          lower,
-        ) &&
-        !/^[\d.-]/.test(raw) &&
-        !raw.includes("cubic-bezier")
-      ) {
-        if (/(?:mono|code)/.test(lower)) styleTokens.fonts.mono.push(name);
-        else styleTokens.fonts.sans.push(name);
       } else if (/(?:^|-)shadow(?:$|-)/.test(lower) && raw.includes("px")) {
         styleTokens.shadows.push(name);
       }

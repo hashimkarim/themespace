@@ -3112,6 +3112,16 @@ body {
   background: var(--app-bg);
   font-family: var(--app-sans);
 }
+/* Low specificity, and only ThemeSpace's own chrome: previews keep their theme's type. */
+:where(:is(h1, h2, h3, h4):not(.theme-scope *, .theme-scope)) {
+  font-family: var(--app-heading, var(--app-sans));
+}
+:where(:is(button, input, select, textarea, label):not(.theme-scope *, .theme-scope)) {
+  font-family: var(--app-ui, var(--app-sans));
+}
+:where(:is(code, pre, kbd, samp):not(.theme-scope *, .theme-scope)) {
+  font-family: var(--app-mono);
+}
 .site-header,
 .panel {
   background: var(--app-panel);
@@ -8312,4 +8322,154 @@ body {
 .export-presets button:hover {
   color: var(--app-primary);
   border-color: var(--app-primary);
+}
+
+/* Font packs */
+.pack-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 16px;
+  margin-bottom: 28px;
+}
+.pack-card,
+.pack-editor {
+  padding: 18px;
+}
+.pack-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pack-editor {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 24px;
+  margin-bottom: 24px;
+}
+.font-sample b {
+  display: block;
+  font-size: 22px;
+  line-height: 1.2;
+}
+.font-sample p {
+  margin: 8px 0 12px;
+  font-size: 14px;
+}
+.font-sample div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.font-sample span {
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  background: var(--app-primary-fill);
+  color: var(--app-primary-fg);
+}
+.font-sample code {
+  font-size: 12px;
+}
+.pack-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: auto;
+}
+.pack-info > div {
+  display: flex;
+  flex-direction: column;
+}
+.pack-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pack-actions [aria-pressed="true"] {
+  border-color: var(--app-primary);
+}
+.preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 8px;
+}
+.preset-row .secondary-button {
+  margin-left: auto;
+}
+
+/* Font picker */
+.font-trigger > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.font-popover {
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 320px;
+  max-height: min(440px, var(--radix-popover-content-available-height));
+  padding: 10px;
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  background: var(--app-panel);
+  color: var(--app-fg);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 0.22);
+}
+.font-groups {
+  display: flex;
+  gap: 2px;
+}
+.font-groups button {
+  padding: 4px 7px;
+  border-radius: 7px;
+  color: var(--app-muted);
+  font-size: 12px;
+}
+.font-groups button[aria-pressed="true"] {
+  background: var(--app-soft);
+  color: var(--app-fg);
+}
+.font-list {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.font-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 38px;
+  padding: 0 8px;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 17px;
+  /* Off-screen rows are skipped, so their faces aren't fetched. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 38px;
+}
+.font-list button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.font-list button[data-cursor="true"] {
+  background: var(--app-hover);
+}
+.font-popover .search-field {
+  margin: 0;
+}
+/* Previews use the theme's own heading and control fonts when it has them. */
+.theme-scope :where(h1, h2, h3, h4) {
+  font-family: var(--ts-font-heading, inherit);
+}
+.theme-scope :where(button, input, select, textarea) {
+  font-family: var(--ts-font-ui, inherit);
 }

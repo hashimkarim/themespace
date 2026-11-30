@@ -99,7 +99,7 @@ function buildThemeFromColors(opts: {
         ? { [opts.secondMode.appearance]: opts.secondMode.palette }
         : {}),
     },
-    fonts: { ...base.fonts },
+    fonts: {},
     style: { ...base.style },
     targets: [...base.targets],
   };

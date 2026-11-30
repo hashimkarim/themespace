@@ -163,7 +163,7 @@ test("frontend clones consume generated variables, including independently chang
   }
   assert.equal(
     integrationTheme(theme, "dark", "obsidian").variables["--font-text-theme"],
-    `"${theme.fonts.sans}"`,
+    theme.fonts.body && `"${theme.fonts.body}"`,
   );
 });
 

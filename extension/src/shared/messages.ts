@@ -1,5 +1,10 @@
+import type { FontChoice, FontPack } from "../../../web/lib/fonts";
 import type { Appearance, Theme } from "../../../web/lib/theme";
 import type { ScanSample } from "../core/scan";
+
+import type { LibraryKind } from "../../../web/lib/library";
+import type { OverrideRule } from "../core/overrides";
+import type { Resolution } from "../sync";
 
 export type AppearanceChoice = Appearance | "auto";
 /** Where a theme came from; "studio" follows the ThemeSpace editor live. */
@@ -22,7 +27,11 @@ export type EngineMessage =
       theme: Theme;
       appearance: AppearanceChoice;
       label: string;
+      fonts: FontChoice;
+      rules: OverrideRule[];
     }
+  | { type: "ts:rules"; rules: OverrideRule[] }
+  | { type: "ts:fonts"; fonts: FontChoice; asked?: boolean }
   | { type: "ts:revert" }
   | { type: "ts:status" };
 export type EngineStatus = {
@@ -35,7 +44,8 @@ export type ScanReply = { sample: ScanSample };
 
 /** Popup / engine / bridge → background. */
 export type BackgroundMessage =
-  | { type: "library" }
+  /** `quick` answers from this device alone, without waiting for ThemeSpace. */
+  | { type: "library"; quick?: boolean }
   | { type: "tab-state"; tabId: number }
   | {
       type: "preview";
@@ -52,10 +62,24 @@ export type BackgroundMessage =
       type: "import-backup";
       picked: unknown[];
       sites: Record<string, unknown>;
+      fonts?: unknown;
+      packs?: unknown[];
+      rules?: Record<string, unknown>;
     }
   | { type: "assign"; origin: string; assignment: SiteAssignment | null }
   | { type: "publish"; theme: Theme }
   | { type: "save-from-app"; theme: Theme }
+  | { type: "set-fonts"; fonts: FontChoice; tabId?: number }
+  | { type: "try-fonts"; tabId: number; fonts: FontChoice | null }
+  | { type: "save-rules"; tabId: number; rules: OverrideRule[] }
+  | { type: "open-panel"; tabId: number }
+  | { type: "close-panel" }
+  | { type: "open-site"; path: string }
+  | { type: "save-custom"; kind: LibraryKind; item: Theme | FontPack }
+  | { type: "delete-pack"; id: string }
+  | { type: "sync"; resolution?: Resolution }
+  | { type: "set-auto-sync"; on: boolean }
+  | { type: "font-file"; file: string }
   | { type: "engine-ready" }
   | { type: "site-appearance-changed"; appearance: Appearance }
   | { type: "studio-draft"; theme: Theme }
@@ -81,6 +105,17 @@ export type Library = {
   picked: Theme[];
   community: { id: string; theme: Theme; version: number; preset?: boolean }[];
   sites: Record<string, SiteAssignment>;
+  rules: Record<string, OverrideRule[]>;
+  fonts: FontChoice;
+  packs: FontPack[];
+  communityPacks: FontPack[];
+  sync: {
+    auto: boolean;
+    waiting: number;
+    at: string | null;
+    error: string | null;
+    conflicts: { key: string; name: string }[];
+  };
   communityError?: string;
 };
 export type TabState = {
@@ -88,6 +123,8 @@ export type TabState = {
   supported: boolean;
   status: EngineStatus | null;
   assignment: SiteAssignment | null;
+  /** The person's own rules for this site. */
+  rules: OverrideRule[];
   preview: {
     ref: ThemeRef;
     theme: Theme;

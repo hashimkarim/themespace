@@ -45,9 +45,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import {
   baseRoles,
   extraRoles,
-  fontOptions,
   hexPattern,
-  monoOptions,
   parseTheme,
   presets,
   remixTheme,
@@ -73,7 +71,11 @@ import { AccountButton } from "./account-button";
 import { authClient } from "@/lib/auth-client";
 import type { AccountUser } from "@/lib/account";
 import { useSitePreferences } from "./site-preferences";
-import { readPreferences, GUEST_DRAFT_KEY } from "@/lib/preferences";
+import {
+  draftSnapshot,
+  readPreferences,
+  GUEST_DRAFT_KEY,
+} from "@/lib/preferences";
 import { ThemedSelect } from "./ui/select";
 import { ImagePalettePicker } from "./image-palette-picker";
 import { applyPalettes, randomPalettes } from "@/lib/palette-tools";
@@ -88,6 +90,18 @@ import {
 } from "@/lib/color-tools";
 import { importNativeTheme } from "@/lib/importers";
 import type { PublishedTheme } from "@/lib/store";
+import {
+  attachFonts,
+  fontRoleLabels,
+  fontRoles,
+  starterPacks,
+  type FontPack,
+  type FontRole,
+  type PublishedFontPack,
+} from "@/lib/fonts";
+import { FontPacksPage, newPackId } from "./font-packs";
+import { FontPicker } from "./font-picker";
+import { useLibrary } from "./use-library";
 
 type View =
   | "studio"
@@ -96,6 +110,7 @@ type View =
   | "theme"
   | "settings"
   | "components"
+  | "fonts"
   | "account";
 type Entry = {
   id: string;
@@ -265,6 +280,15 @@ function Modal({
   );
 }
 
+/** Choosing a family by hand makes the fonts the theme's own, not the pack's. */
+function withFont(theme: Theme, role: FontRole, value?: string): Theme {
+  const fonts = { ...theme.fonts };
+  if (!value) delete fonts[role];
+  else fonts[role] = value;
+  const next = { ...theme, fonts };
+  delete next.fontPack;
+  return next;
+}
 export function ThemeSpace({
   initialView = "studio",
   initialEntry,
@@ -274,7 +298,8 @@ export function ThemeSpace({
   initialEntry?: Entry;
   initialLibrary?: ComponentGalleryKind;
 }) {
-  const { settings, applyTheme, followDraft, syncDraft } = useSitePreferences();
+  const { settings, update, applyTheme, followDraft, syncDraft } =
+    useSitePreferences();
   const [integrationPreview, setIntegrationPreview] = useState<string | null>(
     null,
   );
@@ -329,6 +354,53 @@ export function ThemeSpace({
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(""), 4500);
   }, []);
+  const library = useLibrary(user?.id, loaded);
+  const [communityPacks, setCommunityPacks] = useState<PublishedFontPack[]>([]),
+    [packsError, setPacksError] = useState("");
+  const myPacks = library.items.flatMap((i) =>
+      i.kind === "fonts" ? [i.item] : [],
+    ),
+    myThemes = library.items.flatMap((i) =>
+      i.kind === "theme" ? [i.item] : [],
+    ),
+    attachable: FontPack[] = [
+      ...myPacks,
+      ...starterPacks,
+      ...communityPacks.map((e) => e.pack),
+    ].filter((p, i, all) => all.findIndex((q) => q.id === p.id) === i);
+  const attempt = async (work: () => Promise<unknown>, done: string) => {
+    try {
+      await work();
+      notify(done);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Please try again.");
+    }
+  };
+  const saveFontsAsPack = () => {
+    const name = `${theme.name} fonts`.slice(0, 80);
+    const pack: FontPack = {
+      schemaVersion: 1,
+      kind: "fonts",
+      id: newPackId(name),
+      name,
+      author: theme.author.trim() || "You",
+      description: "",
+      fonts: theme.fonts,
+    };
+    return attempt(async () => {
+      await library.save("fonts", pack);
+      change(attachFonts(theme, pack));
+    }, `Saved ${name}. Find it on the Fonts page.`);
+  };
+  useEffect(() => {
+    if (view !== "fonts" && view !== "studio") return;
+    request<{ packs: PublishedFontPack[] }>("/api/fonts")
+      .then((data) => {
+        setCommunityPacks(data.packs);
+        setPacksError("");
+      })
+      .catch(() => setPacksError("Could not load community font packs."));
+  }, [view]);
   const change = (next: Theme) => dispatch({ type: "edit", theme: next });
   const refreshCatalog = useCallback(async () => {
     try {
@@ -648,15 +720,17 @@ export function ThemeSpace({
         setView(
           path === "/explore"
             ? "explore"
-            : path === "/integrations"
-              ? "integrations"
-              : path === "/settings"
-                ? "settings"
-                : path === "/account" || path.startsWith("/account/")
-                  ? "account"
-                  : path === "/components"
-                    ? "components"
-                    : "studio",
+            : path === "/fonts"
+              ? "fonts"
+              : path === "/integrations"
+                ? "integrations"
+                : path === "/settings"
+                  ? "settings"
+                  : path === "/account" || path.startsWith("/account/")
+                    ? "account"
+                    : path === "/components"
+                      ? "components"
+                      : "studio",
         );
     };
     window.addEventListener("popstate", onPop);
@@ -903,6 +977,7 @@ export function ThemeSpace({
               [
                 "studio",
                 "explore",
+                "fonts",
                 "integrations",
                 "components",
                 "settings",
@@ -1012,6 +1087,18 @@ export function ThemeSpace({
                     )}
                     {saveState}
                   </span>
+                  <button
+                    className="secondary-button"
+                    disabled={!loaded}
+                    onClick={() =>
+                      void attempt(
+                        () => library.save("theme", draftSnapshot(theme)),
+                        `Saved ${theme.name} to your presets.`,
+                      )
+                    }
+                  >
+                    Save to presets
+                  </button>
                   <button
                     className="secondary-button"
                     onClick={() => {
@@ -1182,7 +1269,10 @@ export function ThemeSpace({
                             From image
                           </button>
                         </div>
-                        <div className="palette-transforms" aria-label="Palette transforms">
+                        <div
+                          className="palette-transforms"
+                          aria-label="Palette transforms"
+                        >
                           <button
                             type="button"
                             className="transform-chip"
@@ -1217,7 +1307,9 @@ export function ThemeSpace({
                               type="button"
                               className="transform-chip"
                               onClick={() =>
-                                change(transformPalette(theme, appearance, kind))
+                                change(
+                                  transformPalette(theme, appearance, kind),
+                                )
                               }
                             >
                               {label}
@@ -1312,7 +1404,9 @@ export function ThemeSpace({
                                     type="button"
                                     className="contrast-fix-btn"
                                     onClick={() => {
-                                      change(autoFixContrast(theme, appearance));
+                                      change(
+                                        autoFixContrast(theme, appearance),
+                                      );
                                       notify(
                                         `Adjusted ${appearance} palette to meet WCAG AA contrast.`,
                                       );
@@ -1384,36 +1478,71 @@ export function ThemeSpace({
                       <div className="style-controls">
                         <h2>Give it some character.</h2>
                         <label>
-                          Interface font
+                          Font pack
                           <ThemedSelect
-                            label="Interface font"
-                            value={theme.fonts.sans}
-                            onValueChange={(value) =>
-                              change({
-                                ...theme,
-                                fonts: { ...theme.fonts, sans: value },
-                              })
+                            label="Font pack"
+                            value={
+                              !Object.keys(theme.fonts).length
+                                ? "none"
+                                : attachable.some(
+                                      (p) => p.id === theme.fontPack?.id,
+                                    )
+                                  ? theme.fontPack!.id
+                                  : "custom"
                             }
-                            options={fontOptions}
+                            onValueChange={(id) => {
+                              if (id === "custom") return;
+                              change(
+                                attachFonts(
+                                  theme,
+                                  attachable.find((p) => p.id === id) ?? null,
+                                ),
+                              );
+                            }}
+                            options={[
+                              { value: "none", label: "No fonts" },
+                              {
+                                value: "custom",
+                                label: theme.fontPack?.name ?? "Custom",
+                                disabled: true,
+                              },
+                              ...attachable.map((p) => ({
+                                value: p.id,
+                                label: p.name,
+                              })),
+                            ]}
                           />
                         </label>
-                        <label>
-                          Code font
-                          <ThemedSelect
-                            label="Code font"
-                            value={theme.fonts.mono}
-                            onValueChange={(value) =>
-                              change({
-                                ...theme,
-                                fonts: { ...theme.fonts, mono: value },
-                              })
-                            }
-                            options={monoOptions}
-                          />
-                        </label>
+                        {fontRoles.map((role) => (
+                          <label key={role}>
+                            {fontRoleLabels[role]}
+                            <FontPicker
+                              label={`${fontRoleLabels[role]} font`}
+                              none={
+                                role === "heading" || role === "ui"
+                                  ? "Same as body text"
+                                  : "No font"
+                              }
+                              category={role === "mono" ? "mono" : "all"}
+                              value={theme.fonts[role]}
+                              onValueChange={(family) =>
+                                change(withFont(theme, role, family))
+                              }
+                            />
+                          </label>
+                        ))}
+                        {Object.keys(theme.fonts).length > 0 && (
+                          <button
+                            className="secondary-button"
+                            onClick={() => void saveFontsAsPack()}
+                          >
+                            Save as font pack
+                          </button>
+                        )}
                         <p className="small muted">
-                          Font names are exported with system fallbacks. Load
-                          your chosen fonts in the consuming app.
+                          Fonts are optional. Without one, apps and websites
+                          keep their own. Chosen names are exported with system
+                          fallbacks; load them in the consuming app.
                         </p>
                         {[
                           {
@@ -1422,7 +1551,7 @@ export function ThemeSpace({
                             min: 11,
                             max: 22,
                             unit: "px",
-                            value: theme.fonts.size,
+                            value: theme.style.size,
                           },
                           {
                             key: "radius",
@@ -1475,23 +1604,13 @@ export function ThemeSpace({
                               step={control.step ?? 1}
                               value={control.value}
                               onChange={(e) =>
-                                change(
-                                  control.key === "size"
-                                    ? {
-                                        ...theme,
-                                        fonts: {
-                                          ...theme.fonts,
-                                          size: +e.target.value,
-                                        },
-                                      }
-                                    : {
-                                        ...theme,
-                                        style: {
-                                          ...theme.style,
-                                          [control.key]: +e.target.value,
-                                        },
-                                      },
-                                )
+                                change({
+                                  ...theme,
+                                  style: {
+                                    ...theme.style,
+                                    [control.key]: +e.target.value,
+                                  },
+                                })
                               }
                             />
                           </label>
@@ -1609,7 +1728,9 @@ export function ThemeSpace({
                       aria-pressed={settings.themeId === "draft"}
                       onClick={() => {
                         followDraft(theme);
-                        notify("ThemeSpace now follows your draft as you edit.");
+                        notify(
+                          "ThemeSpace now follows your draft as you edit.",
+                        );
                       }}
                     >
                       <Paintbrush size={13} />
@@ -1729,6 +1850,64 @@ export function ThemeSpace({
               </div>
             </>
           )}
+          {view === "fonts" && (
+            <FontPacksPage
+              mine={myPacks}
+              community={communityPacks}
+              error={library.error || packsError}
+              signedIn={!!user}
+              activeId={
+                settings.fonts.mode === "pack"
+                  ? settings.fonts.pack?.id
+                  : undefined
+              }
+              themeName={theme.name}
+              themePackId={theme.fontPack?.id}
+              onSave={async (pack) => {
+                await library.save("fonts", pack);
+                // What's using the pack here follows the edit.
+                if (settings.fonts.pack?.id === pack.id)
+                  update({ fonts: { ...settings.fonts, pack } });
+                if (theme.fontPack?.id === pack.id)
+                  change(attachFonts(theme, pack));
+                notify(`Saved ${pack.name}.`);
+              }}
+              onDelete={(pack) =>
+                attempt(
+                  () => library.remove("fonts", pack.id),
+                  `Deleted ${pack.name}. Themes it's attached to keep their fonts.`,
+                )
+              }
+              onUse={(pack) =>
+                update({
+                  fonts: pack
+                    ? { ...settings.fonts, mode: "pack", pack }
+                    : { ...settings.fonts, mode: "sync" },
+                })
+              }
+              onAttach={(pack) => {
+                change(attachFonts(theme, pack));
+                notify(
+                  pack
+                    ? `Attached ${pack.name} to ${theme.name}.`
+                    : `${theme.name} has no fonts now.`,
+                );
+              }}
+              onPublish={(pack) =>
+                attempt(async () => {
+                  const entry = await request<PublishedFontPack>("/api/fonts", {
+                    method: "POST",
+                    headers: {
+                      "Content-Type": "application/json",
+                      ...(user ? { "X-ThemeSpace-Owner": user.id } : {}),
+                    },
+                    body: JSON.stringify(pack),
+                  });
+                  setCommunityPacks((all) => [entry, ...all]);
+                }, `Published ${pack.name}.`)
+              }
+            />
+          )}
           {view === "explore" && (
             <>
               <div className="studio-heading">
@@ -1791,6 +1970,57 @@ export function ThemeSpace({
                     Retry
                   </button>
                 </div>
+              )}
+              {myThemes.length > 0 && (
+                <section className="your-presets" aria-label="Your presets">
+                  <div className="catalog-section-label">
+                    <span>
+                      Your presets
+                      {user
+                        ? " · synced with your account"
+                        : " · saved in this browser"}
+                    </span>
+                  </div>
+                  {myThemes.map((own) => (
+                    <div key={own.id} className="panel preset-row">
+                      <span
+                        className="theme-color-dot"
+                        style={{
+                          background: own.modes[own.defaultAppearance]!.accent,
+                        }}
+                      />
+                      <strong>{own.name}</strong>
+                      <span className="small muted">
+                        {own.fontPack?.name ??
+                          (Object.keys(own.fonts).length
+                            ? "Own fonts"
+                            : "Colors only")}
+                      </span>
+                      <button
+                        className="secondary-button"
+                        onClick={() => {
+                          dispatch({ type: "edit", theme: own });
+                          navigate("studio");
+                          notify(`Opened ${own.name}. Undo to go back.`);
+                        }}
+                      >
+                        Open in Studio
+                      </button>
+                      <button
+                        className="icon-button"
+                        aria-label={`Delete ${own.name}`}
+                        onClick={() =>
+                          void attempt(
+                            () => library.remove("theme", own.id),
+                            `Deleted ${own.name}.`,
+                          )
+                        }
+                      >
+                        <X size={15} />
+                      </button>
+                    </div>
+                  ))}
+                </section>
               )}
               <div className="catalog-section-label">
                 <span>{filteredEntries.length} themes to make your own</span>

@@ -30,7 +30,7 @@ import { bundleFiles } from "../lib/package";
 const source = structuredClone(presets[1]);
 source.name = "Export contract";
 source.id = "export-contract";
-source.fonts.sans = "IBM Plex Sans";
+source.fonts = { body: "IBM Plex Sans", mono: "IBM Plex Mono" };
 source.modes.dark!.accent = "#123abc";
 source.modes.light!.accent = "#874201";
 source.modes.dark!.overrides = {
@@ -52,7 +52,7 @@ test("normalizes validated source and rejects malformed or unsafe imported value
       },
     },
     { style: { ...source.style, shadow: NaN } },
-    { fonts: { ...source.fonts, sans: '"; background: red;' } },
+    { fonts: { ...source.fonts, body: '"; background: red;' } },
     { targets: ["../../file"] },
     { defaultAppearance: "other" },
     { name: "Bad\nName" },
@@ -251,9 +251,15 @@ test("terminal and browser exports preserve native data shapes and all ANSI colo
   const t3 = JSON.parse(mainFile("t3-code", ".json"));
   assert.equal(t3.version, 1);
   assert.equal(t3.appearance, source.defaultAppearance);
-  assert.equal(t3.colors.accent, resolve(source, source.defaultAppearance).accentFill);
+  assert.equal(
+    t3.colors.accent,
+    resolve(source, source.defaultAppearance).accentFill,
+  );
   const otherMode = source.defaultAppearance === "dark" ? "light" : "dark";
-  assert.equal(t3.variants[otherMode].accent, resolve(source, otherMode).accentFill);
+  assert.equal(
+    t3.variants[otherMode].accent,
+    resolve(source, otherMode).accentFill,
+  );
 
   const stylus = mainFile("stylus", ".user.css");
   assert.match(stylus, /==UserStyle==/);
@@ -385,6 +391,7 @@ test("downloaded repository builds independently and regenerates all outputs det
       await Promise.all(
         [
           "theme.ts",
+          "font-catalog.ts",
           "targets.ts",
           "exporters.ts",
           "package.ts",
@@ -480,4 +487,33 @@ test("ZIP downloads round-trip complete UTF-8 files and reject traversal", async
     );
   const lua = mainFile("neovim", "-dark.lua");
   execFileSync("luac", ["-p", "-"], { input: lua });
+});
+
+test("color themes export without inventing fonts", () => {
+  for (const preset of presets) {
+    assert.deepEqual(preset.fonts, {}, preset.id);
+    assert.deepEqual(parseTheme(JSON.parse(JSON.stringify(preset))), preset);
+  }
+  const plain = presets[0];
+  const files = [
+    ...exportTargets.flatMap((t) => generateTarget(plain, t.id)),
+    ...designSystemFiles(plain),
+  ];
+  for (const file of files) {
+    if (file.path.endsWith(".scss")) continue; // guarded with @if, checked below
+    assert.doesNotMatch(
+      file.content,
+      /["'`:\s]undefined\b(?!\s*[;)])/,
+      file.path,
+    );
+    assert.doesNotMatch(
+      file.content,
+      /--ts-font-(sans|mono):|--font-(sans|mono):|font-(text|interface|monospace)-theme|^\s*font: "/m,
+      file.path,
+    );
+  }
+  const scss = generateTarget(plain, "scss").find((f) =>
+    f.path.endsWith(".scss"),
+  )!.content;
+  assert.match(scss, /\$font-sans: null;/);
 });

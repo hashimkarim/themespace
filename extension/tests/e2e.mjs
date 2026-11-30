@@ -48,6 +48,11 @@ main{padding:24px;font:16px system-ui}
 <div class="card"><p>Card content with more words to weigh.</p><button>Primary action</button> <a href="#">A hardcoded link</a></div>
 ${extra}</main></body></html>`;
 const pages = {
+  "/fonts": `<!doctype html><html><head><title>Fonts</title><style>
+body{margin:24px;font:16px Georgia,serif,"Apple Color Emoji","Segoe UI Symbol"}span{display:inline-block}.material-icons{font-family:"Material Icons",monospace}
+</style></head><body><h1><span id="h">Heading sample text</span></h1><p><span id="b">Body sample text mmmiii</span></p>
+<button><span id="u">Button sample text</span></button><pre><span id="c">const code = 'mmmiii';</span></pre>
+<i class="material-icons" id="icon">home</i><div id="host"></div><div id="more"></div></body></html>`,
   "/tokens-hsl": tokenPage(
     "Bare HSL tokens",
     `:root{--background:0 0% 100%;--foreground:222 47% 11%;--secondary:210 40% 96%;--primary:221 83% 53%;--primary-foreground:0 0% 100%;--border:214 32% 91%;--muted-foreground:215 16% 47%}
@@ -117,6 +122,14 @@ const server = createServer((req, res) => {
   if (url.pathname.startsWith("/api/draft")) {
     res.writeHead(401, { "content-type": "application/json" });
     return res.end("{}");
+  }
+  if (url.pathname === "/fonts") {
+    // No font source is allowed: fonts must not depend on the page's network or CSP.
+    res.writeHead(200, {
+      "content-type": "text/html",
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
+    });
+    return res.end(pages["/fonts"]);
   }
   res.writeHead(200, { "content-type": "text/html" });
   res.end(
@@ -421,7 +434,7 @@ try {
       assert.ok(tab.url().includes("companion=import"));
     },
   );
-  for (const path of Object.keys(pages)) {
+  for (const path of Object.keys(pages).filter((p) => p !== "/fonts")) {
     await check(`token site ${path}: identity, theme, and revert`, async () => {
       const tab = await context.newPage();
       const url = `http://127.0.0.1:${port}${path}`;
@@ -540,7 +553,7 @@ try {
 
       // Open popup bound to this tab to test live bidirectional sync.
       const ui = await context.newPage();
-      await ui.setViewportSize({ width: 360, height: 640 });
+      await ui.setViewportSize({ width: 360, height: 600 });
       await ui.goto(`chrome-extension://${id}/popup.html?tab=${tab2Id}`);
       await ui.getByText("Dual Demo").first().waitFor();
 
@@ -562,7 +575,7 @@ try {
       );
 
       // 2) Extension → Website: clicking Light in popup switches both ThemeSpace palette & site's data-theme.
-      await ui.getByRole("button", { name: "Light" }).click();
+      await ui.getByRole("button", { name: "Light", exact: true }).click();
       await tab.waitForFunction(
         () =>
           document.documentElement.dataset.theme === "light" &&
@@ -573,7 +586,7 @@ try {
       );
 
       // 3) Extension → Website (Dark) then Website → Extension (Light).
-      await ui.getByRole("button", { name: "Dark" }).click();
+      await ui.getByRole("button", { name: "Dark", exact: true }).click();
       await tab.waitForFunction(
         () =>
           document.documentElement.dataset.theme === "dark" &&
@@ -709,10 +722,10 @@ try {
       await page.reload();
       await call({ type: "save-picked", theme: dark });
       const ui = await context.newPage();
-      await ui.setViewportSize({ width: 360, height: 640 });
+      await ui.setViewportSize({ width: 360, height: 600 });
       await ui.goto(`chrome-extension://${id}/popup.html?tab=${tabId}`);
-      await ui.getByRole("tab", { name: "Picked up" }).click();
-      await ui.getByRole("button", { name: /Night/ }).first().click();
+      await ui.getByRole("button", { name: "Yours" }).click();
+      await ui.getByRole("button", { name: /Night Picked up|Night Picked from/ }).first().click();
       await page.waitForFunction(
         () =>
           getComputedStyle(document.documentElement).backgroundColor ===
@@ -747,10 +760,10 @@ try {
       assert.equal(await ui.locator("#state").textContent(), "Night");
       assert.equal(await ui.locator("#pin").isDisabled(), false);
       // Night has no light mode of its own here, so Light falls back to its default; Auto/Dark keep it dark.
-      await ui.getByRole("button", { name: "Dark" }).click();
+      await ui.getByRole("button", { name: "Dark", exact: true }).click();
       assert.equal(
         await ui
-          .getByRole("button", { name: "Dark" })
+          .getByRole("button", { name: "Dark", exact: true })
           .getAttribute("aria-pressed"),
         "true",
       );
@@ -776,16 +789,18 @@ try {
       await ui.getByRole("button", { name: new RegExp(`Unpin ${new URL(site).host}`) }).click();
       await ui.getByText(/Unpinned/).waitFor();
       assert.equal(await ui.locator("#pin").isChecked(), false);
-      await ui.getByText("Pick up this site's theme").click();
+      await ui.locator("#scan").click();
       await ui.locator("#picked-result").waitFor({ state: "visible" });
       assert.equal(await ui.locator("#picked-name").inputValue(), "127.0.0.1");
       await ui.locator("#picked-name").fill("Local Demo");
-      await ui.getByRole("button", { name: "Save" }).click();
+      await ui.getByRole("button", { name: "Save", exact: true }).click();
       await ui.getByText(/Saved Local Demo/).waitFor();
       // Close any existing studio tab so Open in ThemeSpace opens a fresh tab with ?companion=import.
       for (const p of context.pages())
         if (p.url().startsWith(studioUrl)) await p.close();
-      await ui.getByRole("button", { name: "Open in ThemeSpace" }).click();
+      await ui.locator("#scan").click();
+      await ui.locator("#picked-name").fill("Local Demo");
+      await ui.locator("#publish-picked").click();
       // ThemeSpace opens in a new tab, or reuses one that's already open.
       let tab;
       for (let i = 0; i < 50 && !tab; i++) {
@@ -819,7 +834,433 @@ try {
       await ui.close();
     },
   );
-  await popup.setViewportSize({ width: 360, height: 640 });
+  await check("font overwrites: sync, single, multi, icons, CSP, and revert", async () => {
+    const tab = await context.newPage();
+    const url = `http://127.0.0.1:${port}/fonts`;
+    await tab.goto(url);
+    await tab.evaluate(() => {
+      document.getElementById("host").attachShadow({ mode: "open" }).innerHTML = "<span id=s>Shadow sample text</span>";
+    });
+    const id3 = await popup.evaluate(async (u) => (await chrome.tabs.query({ url: u })).at(0).id, url);
+    const before = await tab.screenshot();
+    const read = () =>
+      tab.evaluate(() => {
+        const out = {};
+        const add = (el) => {
+          if (!el) return;
+          out[el.id] = { family: getComputedStyle(el).fontFamily, width: el.getBoundingClientRect().width };
+        };
+        ["h", "b", "u", "c", "icon", "late"].forEach((id) => add(document.getElementById(id)));
+        add(document.getElementById("host").shadowRoot.getElementById("s"));
+        out.loaded = [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replace(/"/g, ""));
+        return out;
+      });
+    const plain = await read();
+    const own = await call({ type: "scan", tabId: id3 });
+    assert.deepEqual(own.fonts, {}, "an unknown site font isn't replaced by a made-up one");
+    const show = (theme) =>
+      call({ type: "preview", tabId: id3, entry: { ref: { kind: "picked", id: theme.id }, theme }, appearance: "auto" });
+    await show(own);
+    assert.ok((await tab.screenshot()).equals(before), "sync with a theme without fonts changes nothing");
+
+    const ui = await context.newPage();
+    await ui.setViewportSize({ width: 360, height: 600 });
+    await ui.goto(`chrome-extension://${id}/popup.html?tab=${id3}`);
+    await ui.getByRole("tab", { name: "Fonts" }).click();
+    const source = (name) => ui.getByRole("group", { name: "Fonts come from" }).getByRole("button", { name, exact: true });
+    const pickFont = async (field, name) => {
+      await ui.getByRole("button", { name: `${field} font`, exact: true }).click();
+      await ui.getByRole("combobox").pressSequentially(name);
+      await ui.keyboard.press("Enter");
+      await ui.locator(".fb").waitFor({ state: "detached" });
+    };
+    assert.equal(await source("Theme").getAttribute("aria-pressed"), "true", "the theme's fonts are the default");
+    await source("Custom").click();
+    await ui.getByLabel("One font for everything").check();
+    // Looking previews on the page; Escape leaves nothing behind.
+    await ui.getByRole("button", { name: "Everything font" }).click();
+    await ui.getByRole("combobox").waitFor();
+    await ui.waitForTimeout(500);
+    const inView = await ui.evaluate(() => [...document.fonts].length);
+    assert.ok(inView > 3 && inView < 60, `only rows in view load a face: ${inView}`);
+    await ui.screenshot({ path: join(shots, "8-font-browser.png") });
+    await ui.getByRole("combobox").pressSequentially("Playfair");
+    await ui.waitForTimeout(150);
+    await ui.keyboard.press("ArrowDown");
+    await ui.keyboard.press("ArrowUp");
+    await tab.waitForFunction(() => /Playfair/.test(getComputedStyle(document.getElementById("b")).fontFamily));
+    await ui.keyboard.press("Escape");
+    await tab.waitForFunction(() => !/Playfair/.test(getComputedStyle(document.getElementById("b")).fontFamily));
+    await pickFont("Everything", "Space Grotesk");
+    await tab.waitForTimeout(500);
+    const single = await read();
+    assert.ok(single.loaded.includes("ThemeSpace Space Grotesk"), `font really loaded: ${single.loaded}`);
+    for (const key of ["h", "b", "u", "c", "s"]) {
+      assert.match(single[key].family, /Space Grotesk/, key);
+      assert.notEqual(single[key].width, plain[key].width, `${key} renders differently`);
+    }
+    assert.deepEqual(single.icon, plain.icon, "icons keep their font");
+    await tab.evaluate(() => (document.getElementById("more").innerHTML = "<p><span id=late>Late text</span></p>"));
+    await tab.waitForTimeout(200);
+    assert.match((await read()).late.family, /Space Grotesk/, "late content follows");
+    await tab.screenshot({ path: join(shots, "8-font-single.png") });
+
+    // A serif and a single-weight display face really render, with no font source allowed.
+    for (const name of ["Lora", "Bebas Neue"]) {
+      await pickFont("Everything", name);
+      await tab.waitForTimeout(400);
+      const now = await read();
+      assert.ok(now.loaded.includes(`ThemeSpace ${name}`), `${name} loaded`);
+      assert.notEqual(now.b.width, single.b.width, `${name} renders`);
+    }
+    await ui.getByLabel("One font for everything").uncheck();
+    for (const [field, none] of [["Body text", "Website default"], ["Buttons & controls", "Website default"]]) {
+      await ui.getByRole("button", { name: `${field} font` }).click();
+      await ui.getByRole("option", { name: none }).click();
+    }
+    await pickFont("Headings", "Rubik");
+    await pickFont("Code", "Fira Code");
+    await ui.screenshot({ path: join(shots, "8-font-custom.png") });
+    await tab.waitForTimeout(500);
+    const multi = await read();
+    assert.match(multi.h.family, /Rubik/);
+    assert.match(multi.c.family, /Fira Code/);
+    assert.equal(multi.b.family, plain.b.family, "unset kinds keep the website's font");
+    assert.equal(multi.u.family, plain.u.family);
+    await tab.screenshot({ path: join(shots, "8-font-multi.png") });
+    await ui.screenshot({ path: join(shots, "8-font-popup.png") });
+
+    const other = { ...structuredClone(own), id: "other-theme", name: "Other" };
+    await show(other);
+    assert.match((await read()).h.family, /Rubik/, "switching themes keeps the fonts");
+    await ui.reload();
+    await ui.getByRole("tab", { name: "Fonts" }).click();
+    assert.equal(await source("Custom").getAttribute("aria-pressed"), "true", "the setting persists");
+    await source("Pack").click();
+    await ui.getByRole("button", { name: "Use Storybook" }).click();
+    await tab.waitForFunction(() => /Young Serif/.test(getComputedStyle(document.getElementById("h")).fontFamily));
+    await ui.screenshot({ path: join(shots, "8-font-packs.png") });
+    await source("Theme").click();
+    await show({ ...other, fonts: { body: "Inter", mono: "JetBrains Mono" } });
+    await tab.waitForTimeout(400);
+    const sync = await read();
+    assert.match(sync.b.family, /Inter/);
+    assert.match(sync.c.family, /JetBrains Mono/);
+    await tab.evaluate(() => (document.getElementById("more").innerHTML = ""));
+    await call({ type: "revert", tabId: id3 });
+    // With no theme on, a choice still shows on the page it was made on.
+    await ui.reload();
+    await ui.getByRole("tab", { name: "Fonts" }).click();
+    await source("Pack").click();
+    await ui.getByRole("button", { name: "Use Headliner" }).click();
+    await tab.waitForFunction(() => /Bebas Neue/.test(getComputedStyle(document.getElementById("h")).fontFamily));
+    assert.deepEqual((await call({ type: "scan", tabId: id3 })).fonts, {}, "a scan reads the site's font, not ours");
+    await source("Theme").click();
+    await tab.waitForTimeout(300);
+    assert.equal(await tab.evaluate(() => document.querySelectorAll("[data-ts-font]").length), 0);
+    await tab.bringToFront();
+    assert.ok((await tab.screenshot()).equals(before), "revert is pixel-identical");
+    await ui.close();
+    await tab.close();
+  });
+  await check("custom mode: floats, survives the page, edits live, and stays out of the theme", async () => {
+    const tab = await context.newPage();
+    // The strict-CSP page, made tall, with a hotkey, hostile CSS, and a click counter.
+    const url = `http://127.0.0.1:${port}/fonts?panel`;
+    await tab.goto(url);
+    const tall = () =>
+      tab.evaluate(() => {
+        document.body.style.minHeight = "3000px";
+        window.keys = 0;
+        document.addEventListener("keydown", () => window.keys++);
+      });
+    await tall();
+    const id4 = await popup.evaluate(async (u) => (await chrome.tabs.query({ url: u })).at(0).id, url);
+    await call({ type: "set-fonts", fonts: { mode: "sync", multi: {} } });
+    const before = await tab.screenshot();
+    const own = await call({ type: "scan", tabId: id4 });
+    const community = (await call({ type: "library" })).community;
+    const dracula = community.find((e) => e.id === "preset-dracula");
+    const picks = (await call({ type: "library" })).picked.length;
+
+    const ui = await context.newPage();
+    await ui.goto(`chrome-extension://${id}/popup.html?tab=${id4}`);
+    await ui.locator("#customize").click();
+    await tab.bringToFront();
+    const panel = tab.locator("themespace-panel");
+    const region = panel.getByRole("region", { name: "ThemeSpace custom mode" });
+    await region.waitFor();
+    // Real keystrokes: the panel ignores the synthetic events selectOption sends.
+    const choose = async (select, text) => {
+      await select.focus();
+      await tab.keyboard.type(text);
+      await tab.waitForTimeout(150);
+    };
+    assert.deepEqual(await call({ type: "scan", tabId: id4 }), own, "a scan doesn't see the panel");
+    await choose(panel.getByLabel("Theme", { exact: true }), "Dracula");
+    await tab.waitForFunction(() => getComputedStyle(document.documentElement).backgroundColor === "rgb(40, 42, 54)");
+    const look = () =>
+      panel.evaluate((host) => {
+        const box = host.shadowRoot.querySelector(".panel");
+        const s = getComputedStyle(box);
+        return [s.backgroundColor, s.color, s.fontFamily, host.getAttribute("style"), box.getAttribute("data-ts-font")].join();
+      });
+    const face = await look();
+    await panel.getByLabel("Page hex").fill("#112233");
+    await tab.waitForFunction(() => getComputedStyle(document.documentElement).backgroundColor === "rgb(17, 34, 51)");
+    await tab.waitForTimeout(800);
+    let lib = await call({ type: "library" });
+    assert.equal(lib.picked.length, picks + 1, "the first edit makes one copy");
+    assert.equal(lib.picked[0].name, "Dracula (custom)");
+    assert.equal(lib.picked[0].modes.dark.background, "#112233");
+    assert.equal(lib.community.find((e) => e.id === "preset-dracula").theme.modes.dark.background, dracula.theme.modes.dark.background, "the preset itself is untouched");
+    await panel.getByLabel("Buttons hex").fill("#ff00aa");
+    await panel.getByLabel("Theme name").fill("My Dracula");
+    assert.equal(await tab.evaluate(() => window.keys), 0, "typing doesn't reach page hotkeys");
+    await tab.waitForTimeout(800);
+    lib = await call({ type: "library" });
+    assert.equal(lib.picked.length, picks + 1, "later edits change the same copy");
+    assert.equal(lib.picked[0].name, "My Dracula");
+    assert.equal(lib.picked[0].modes.dark.overrides.accentFill, "#ff00aa");
+    assert.equal(lib.sync.waiting, 1);
+
+    // Fonts: a starter pack forks on edit and attaches to the theme.
+    await panel.getByRole("tab", { name: "Fonts" }).click();
+    await panel.getByRole("button", { name: "Pack", exact: true }).click();
+    await panel.getByRole("button", { name: "Use Blueprint" }).click();
+    await tab.screenshot({ path: join(shots, "9-custom-packs.png") });
+    await panel.getByRole("button", { name: "Customize Blueprint" }).click();
+    await panel.getByRole("button", { name: "Headings font" }).click();
+    await tab.keyboard.type("Rubi");
+    await tab.waitForTimeout(6000);
+    assert.equal(await panel.getByRole("combobox").inputValue(), "Rubi", "a refresh doesn't pull the list away");
+    await tab.screenshot({ path: join(shots, "9-custom-browser.png") });
+    assert.equal(await tab.evaluate(() => window.keys), 0, "typing a font name doesn't reach the page");
+    await tab.keyboard.press("Enter");
+    await tab.waitForFunction(() => /Rubik/.test(getComputedStyle(document.getElementById("h")).fontFamily));
+    await panel.getByRole("button", { name: "Save pack" }).click();
+    await tab.waitForFunction(() => /IBM Plex Sans/.test(getComputedStyle(document.getElementById("b")).fontFamily));
+    assert.equal(await look(), face, "neither theme nor fonts reach the panel");
+    await panel.getByRole("button", { name: "Attach to My Dracula" }).click();
+    await panel.getByRole("button", { name: "Remove from My Dracula" }).waitFor();
+    await tab.waitForTimeout(800);
+    lib = await call({ type: "library" });
+    assert.equal(lib.packs[0].name, "Blueprint (custom)");
+    assert.deepEqual(lib.picked[0].fonts, { body: "IBM Plex Sans", mono: "IBM Plex Mono", heading: "Rubik" });
+    assert.equal(lib.picked[0].fontPack.name, "Blueprint (custom)");
+    await tab.screenshot({ path: join(shots, "9-custom-fonts.png") });
+    await panel.getByRole("button", { name: "Theme", exact: true }).click();
+    await tab.waitForTimeout(300);
+    assert.match(await tab.evaluate(() => getComputedStyle(document.getElementById("h")).fontFamily), /Rubik/, "sync uses the theme's pack");
+
+    // It stays put: scrolling, clicking the page, reloading.
+    await panel.getByRole("tab", { name: "Colors" }).click();
+    const spot = await region.boundingBox();
+    await tab.mouse.click(60, 120);
+    await tab.mouse.wheel(0, 900);
+    await tab.waitForTimeout(300);
+    assert.ok((await tab.evaluate(() => scrollY)) > 400, "the page scrolls");
+    assert.deepEqual(await region.boundingBox(), spot, "the panel doesn't move or close");
+    const head = panel.locator("header strong");
+    const grip = await head.boundingBox();
+    await tab.mouse.move(grip.x + 10, grip.y + 8);
+    await tab.mouse.down();
+    await tab.mouse.move(grip.x - 290, grip.y + 60, { steps: 5 });
+    await tab.mouse.up();
+    const moved = await region.boundingBox();
+    assert.ok(Math.abs(moved.x - (spot.x - 300)) < 4, `dragged: ${spot.x} to ${moved.x}`);
+    await tab.screenshot({ path: join(shots, "9-custom-colors.png") });
+    await panel.getByRole("button", { name: "Undo" }).click();
+    await tab.waitForTimeout(800);
+    assert.deepEqual((await call({ type: "library" })).picked[0].fonts, {}, "undo takes back the attach");
+    await tab.reload();
+    await region.waitFor({ timeout: 5000 });
+    await tab.waitForFunction(() => getComputedStyle(document.documentElement).backgroundColor === "rgb(17, 34, 51)", null, { timeout: 5000 });
+    await tall();
+    assert.ok(Math.abs((await region.boundingBox()).x - moved.x) < 4, "and keeps its place after a reload");
+    await panel.getByRole("button", { name: "Collapse" }).click();
+    assert.equal(await region.isVisible(), false);
+    await tab.screenshot({ path: join(shots, "9-custom-bubble.png") });
+    await panel.getByRole("button", { name: "Open ThemeSpace custom mode" }).click();
+    await region.waitFor();
+    // A page can't press its buttons.
+    await panel.evaluate((host) => host.shadowRoot.querySelector("[aria-label='Close custom mode']").click());
+    assert.equal(await region.isVisible(), true, "untrusted clicks are ignored");
+    await panel.getByRole("button", { name: "Close custom mode" }).click();
+    await tab.waitForTimeout(300);
+    assert.equal(await panel.count(), 0);
+    await call({ type: "revert", tabId: id4 });
+    await tab.evaluate(() => {
+      document.body.style.minHeight = "";
+      scrollTo(0, 0);
+    });
+    assert.ok((await tab.screenshot()).equals(before), "closing and reverting leaves the page as it was");
+    await tab.reload();
+    await tab.waitForTimeout(500);
+    assert.equal(await panel.count(), 0, "closed means closed");
+    await ui.close();
+    await tab.close();
+  });
+  for (const [tier, path] of [["computed", "/site"], ["tokens", "/tokens-hsl"]])
+    await check(`picker and overrides on a ${tier}-tier page`, async () => {
+      const tab = await context.newPage();
+      const url = `http://127.0.0.1:${port}${path}?pick`;
+      await tab.goto(url);
+      await tab.evaluate(() => {
+        window.clicks = 0;
+        document.querySelector("button").addEventListener("click", () => window.clicks++);
+        const host = document.createElement("div");
+        host.id = "shady";
+        document.querySelector("main").append(host);
+        host.attachShadow({ mode: "open" }).innerHTML = '<p class="inner">Shadow text</p>';
+      });
+      const tid = await popup.evaluate(async (u) => (await chrome.tabs.query({ url: u })).at(0).id, url);
+      await call({ type: "set-fonts", fonts: { mode: "sync", multi: {} } });
+      await tab.mouse.move(890, 690);
+      await tab.waitForTimeout(600);
+      const before = await tab.screenshot();
+      const own = await call({ type: "scan", tabId: tid });
+      const theme = { ...structuredClone(dark), id: `pick-${tier}`, name: "Pickable", fonts: {} };
+      await call({ type: "save-picked", theme });
+      const status = await call({ type: "preview", tabId: tid, entry: { ref: { kind: "picked", id: theme.id }, theme }, appearance: "dark" });
+      assert.equal(status.tier, tier);
+      await call({ type: "open-panel", tabId: tid });
+      await tab.bringToFront();
+      const panel = tab.locator("themespace-panel");
+      const pick = async (selector) => {
+        await panel.getByRole("button", { name: "Pick an element" }).click();
+        const box = await tab.locator(selector).first().boundingBox();
+        await tab.mouse.move(box.x + 6, box.y + box.height / 2, { steps: 3 });
+        assert.equal(await panel.locator(".pick-box").isVisible(), true);
+        await tab.mouse.click(box.x + 6, box.y + box.height / 2);
+        await panel.getByRole("button", { name: "Back" }).waitFor();
+      };
+      const css = (selector, prop) => tab.evaluate(([s, p]) => getComputedStyle(document.querySelector(s))[p], [selector, prop]);
+      const choose = async (label, text) => {
+        await panel.getByLabel(label, { exact: true }).focus();
+        await tab.keyboard.type(text);
+        await tab.waitForTimeout(300);
+      };
+      const settle = () => tab.waitForTimeout(700);
+
+      // Whatever the picker names must be what actually moves that element.
+      const saved = async () => (await call({ type: "library" })).picked.find((x) => x.id === theme.id).modes.dark;
+      for (const [selector, label, name, prop, value, want] of [
+        ["button", "Background", "Buttons", "backgroundColor", "#1188aa", "rgb(17, 136, 170)"],
+        ["button", "Text", "Button text", "color", "#fff0f5", "rgb(255, 240, 245)"],
+        ["h1", "Text", "Text", "color", "#ddeeff", "rgb(221, 238, 255)"],
+        [".card", "Background", "Panels", "backgroundColor", "#222a44", "rgb(34, 42, 68)"],
+        [".card", "Border", "Borders", "borderTopColor", "#445566", "rgb(68, 85, 102)"],
+        [".card a", "Text", "Links & accents", "color", "#ffcc88", "rgb(255, 204, 136)"],
+      ]) {
+        await pick(selector);
+        const field = panel.getByLabel(`${label}, from ${name} hex`);
+        assert.equal(await field.count(), 1, `${selector} ${label} should name ${name}: ${await panel.locator("main").innerText()}`);
+        await field.fill(value);
+        await settle();
+        const got = await css(selector, prop);
+        const close = got.match(/\d+/g).every((c, i) => Math.abs(c - want.match(/\d+/g)[i]) <= 2);
+        assert.ok(close, `changing ${name} moves ${selector} ${prop}: ${got}`);
+        await panel.getByRole("button", { name: "Back" }).click();
+      }
+      assert.equal((await saved()).overrides.accentFill, "#1188aa");
+      await pick("h1");
+      assert.equal(await panel.getByLabel("Behind it, from Page hex").count(), 1, "what's behind a transparent element counts");
+      await panel.getByRole("button", { name: "Back" }).click();
+      assert.equal(await tab.evaluate(() => window.clicks), 0, "picking never presses the page's buttons");
+      await panel.getByRole("button", { name: "Pick an element" }).click();
+      await tab.keyboard.press("Escape");
+      assert.equal(await panel.locator(".pick-box").isVisible(), false, "Escape stops picking");
+      await tab.locator("button").first().click();
+      assert.equal(await tab.evaluate(() => window.clicks), 1, "and the page works again");
+
+      // Overrides win over theming, in every state, and theming gets the rest.
+      await pick("button");
+      await choose("Override Background", "Custom color");
+      await panel.getByLabel("Override Background hex").fill("#aa2200");
+      await panel.getByLabel("Override Corners").fill("17");
+      await panel.getByLabel("Override Text size").fill("19");
+      assert.match(await panel.locator("pre.css").innerText(), /button[^{]*\{\n  background-color: #aa2200 !important;/);
+      await settle();
+      assert.equal(await css("button", "backgroundColor"), "rgb(170, 34, 0)");
+      assert.equal(await css("button", "borderTopLeftRadius"), "17px");
+      assert.equal(await css("button", "fontSize"), "19px");
+      await choose("When", "Hover");
+      await choose("Override Text", "Custom color");
+      await panel.getByLabel("Override Text hex").fill("#00ff00");
+      await settle();
+      await tab.mouse.move(890, 690);
+      await tab.waitForTimeout(600);
+      assert.notEqual(await css("button", "color"), "rgb(0, 255, 0)", "hover overrides wait for hover");
+      await tab.locator("button").first().hover();
+      await tab.waitForTimeout(600);
+      assert.equal(await css("button", "color"), "rgb(0, 255, 0)", "and apply on hover");
+      await tab.screenshot({ path: join(shots, `10-override-${tier}.png`) });
+      await panel.getByRole("button", { name: "Back" }).click();
+      // A theme color stays linked to the theme.
+      await pick(".card");
+      await choose("Override Background", "Links & accents");
+      await settle();
+      assert.equal(await css(".card", "backgroundColor"), "rgb(255, 204, 136)");
+      await panel.getByRole("button", { name: "Back" }).click();
+      await panel.getByRole("tab", { name: "Colors" }).click();
+      await panel.getByLabel("Links & accents hex").fill("#88ccff");
+      await settle();
+      assert.equal(await css(".card", "backgroundColor"), "rgb(136, 204, 255)", "linked overrides follow the theme");
+      // Inside a shadow root.
+      await pick("#shady");
+      await choose("Override Text", "Custom color");
+      await panel.getByLabel("Override Text hex").fill("#ff00ff");
+      await settle();
+      assert.equal(await tab.evaluate(() => getComputedStyle(document.querySelector("#shady").shadowRoot.querySelector(".inner")).color), "rgb(255, 0, 255)");
+      assert.notEqual(await css("main > p", "color"), "rgb(255, 0, 255)", "and never reaches the page outside it");
+      const ring = await panel.locator(".pick-box").boundingBox();
+      await panel.getByLabel("Override Text size").fill("40");
+      await settle();
+      assert.ok((await panel.locator(".pick-box").boundingBox()).height > ring.height + 8, "the outline follows the element");
+      await panel.getByRole("button", { name: "Back" }).click();
+      await panel.getByRole("tab", { name: "Overrides" }).click();
+      assert.equal(await panel.locator(".rule").count(), 4);
+      await tab.screenshot({ path: join(shots, `10-rules-${tier}.png`) });
+      assert.deepEqual((await call({ type: "library" })).picked.find((x) => x.id === theme.id).rules, undefined, "rules stay out of the theme");
+      assert.deepEqual(await call({ type: "scan", tabId: tid }), own, "a scan doesn't see overrides");
+
+      // Scoped to the theme, kept across themes and reloads.
+      const other = { ...structuredClone(theme), id: `other-${tier}`, name: "Other" };
+      await call({ type: "preview", tabId: tid, entry: { ref: { kind: "picked", id: other.id }, theme: other }, appearance: "dark" });
+      await settle();
+      assert.notEqual(await css("button", "backgroundColor"), "rgb(170, 34, 0)", "another theme isn't affected");
+      assert.notEqual(await css("button", "fontSize"), "19px");
+      const back = (await call({ type: "library" })).picked.find((x) => x.id === theme.id);
+      await call({ type: "preview", tabId: tid, entry: { ref: { kind: "picked", id: back.id }, theme: back }, appearance: "dark" });
+      await settle();
+      assert.equal(await css("button", "backgroundColor"), "rgb(170, 34, 0)");
+      await tab.reload();
+      await panel.getByRole("tab", { name: "Overrides" }).waitFor();
+      await tab.waitForFunction(() => getComputedStyle(document.querySelector("button")).backgroundColor === "rgb(170, 34, 0)", null, { timeout: 5000 });
+      await panel.getByRole("button", { name: "Close custom mode" }).click();
+      await call({ type: "peek", tabId: tid, active: true });
+      await tab.mouse.move(890, 690);
+      await tab.waitForTimeout(600);
+      // The shadow host was added by this test, so it's gone after the reload.
+      const peeked = await tab.screenshot();
+      await call({ type: "peek", tabId: tid, active: false });
+      await settle();
+      assert.equal(await css("button", "backgroundColor"), "rgb(170, 34, 0)");
+      await call({ type: "revert", tabId: tid });
+      await tab.waitForTimeout(600);
+      const reverted = await tab.screenshot();
+      assert.ok(reverted.equals(peeked), "peek and original match");
+      await tab.reload();
+      await tab.waitForTimeout(600);
+      assert.ok((await tab.screenshot()).equals(reverted), "original is the untouched page, pixel for pixel");
+      assert.equal(await tab.evaluate(() => document.querySelectorAll("[data-ts-state],[data-ts-font]").length), 0);
+      assert.ok(before.length > 0);
+      await call({ type: "save-rules", tabId: tid, rules: [{ selector: "button{}*", state: "", theme: null, values: { color: "#ffffff" } }, { selector: "p", state: "", theme: null, values: { color: "red;}*{color:blue", background: "url(//x)" } }] });
+      assert.deepEqual((await call({ type: "tab-state", tabId: tid })).rules, [], "nothing unsafe is stored");
+      await tab.close();
+    });
+  await popup.setViewportSize({ width: 360, height: 600 });
   await popup.goto(`chrome-extension://${id}/popup.html`);
   await popup.waitForTimeout(500);
   await popup.screenshot({ path: join(shots, "5-popup.png") });

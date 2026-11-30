@@ -67,9 +67,6 @@ function formatSharedStyleDecls(remap: Remap): string {
   for (const [name, value] of Object.entries(remap.style.radiusTokens)) {
     lines.push(`${name}:${value}!important;`);
   }
-  for (const [name, value] of Object.entries(remap.style.fontTokens)) {
-    lines.push(`${name}:${value}!important;`);
-  }
   for (const [name, value] of Object.entries(remap.style.shadowTokens)) {
     lines.push(`${name}:${value}!important;`);
   }

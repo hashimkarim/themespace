@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { setTimeout as delay } from "node:timers/promises";
 import { presets } from "../lib/theme";
+import { starterPacks } from "../lib/fonts";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,6 +37,9 @@ const server = spawn(
     env: {
       ...process.env,
       THEMESPACE_TEST: "1",
+      // Let these past the dev server's own guard, so the routes' guard is what's tested.
+      THEMESPACE_DEV_ORIGINS:
+        "0a1b2c3d-0000-4000-8000-000000000000,abc.evil.example,abcdef,unrelated.example,null",
       CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: "false",
       BETTER_AUTH_SECRET: Buffer.from(randomBytes(32)).toString("base64"),
       ...(production
@@ -109,6 +113,14 @@ try {
     await delay(250);
   assert.ok(started, output);
   let response = await fetch(origin + "/api/session");
+  const face = await fetch(
+    origin + "/typefaces/lora-latin-wght-normal.woff2",
+  );
+  assert.equal(face.status, 200, "Typefaces are served by the site itself");
+  assert.equal(
+    Buffer.from(await face.arrayBuffer()).subarray(0, 4).toString(),
+    "wOF2",
+  );
   assert.equal(response.status, 200);
   assert.equal((await json(response)).user, null);
   for (const [path, method] of [
@@ -260,6 +272,149 @@ try {
   assert.ok(
     (catalog.themes as { id: string }[]).some((item) => item.id === first.id),
   );
+  // Font packs publish like themes: versioned, and never changed afterwards.
+  const pack = starterPacks[0];
+  for (const [init, status] of [
+    [{ body: JSON.stringify(pack) }, 401],
+    [
+      {
+        headers: { ...headers, Origin: "https://unrelated.example" },
+        body: JSON.stringify(pack),
+      },
+      403,
+    ],
+    [
+      {
+        headers: {
+          ...headers,
+          Origin: "chrome-extension://abcdef",
+          "X-ThemeSpace-Companion": "1",
+        },
+        body: JSON.stringify(pack),
+      },
+      403,
+    ],
+    [
+      { headers, body: JSON.stringify({ ...pack, fonts: { body: "x;}*{}" } }) },
+      400,
+    ],
+    [{ headers, body: JSON.stringify(pack) }, 201],
+    [{ headers, body: JSON.stringify(pack) }, 201],
+  ] as [RequestInit, number][]) {
+    response = await fetch(origin + "/api/fonts", { method: "POST", ...init });
+    assert.equal(response.status, status, await response.clone().text());
+  }
+  assert.equal((await json(response)).version, 2);
+  response = await fetch(origin + "/api/fonts");
+  assert.ok(((await json(response)).packs as unknown[]).length >= 2);
+
+  // The library: private, revision-checked, and open to the Companion only.
+  const itemURL = `${origin}/api/library/fonts/${pack.id}`;
+  const companion = {
+    ...headers,
+    Origin: "moz-extension://0a1b2c3d-0000-4000-8000-000000000000",
+    "X-ThemeSpace-Companion": "1",
+  };
+  const put = (
+    revision: number | null,
+    with_: Record<string, string>,
+    item: unknown = pack,
+  ) =>
+    fetch(itemURL, {
+      method: "PUT",
+      headers: with_,
+      body: JSON.stringify({ item, revision }),
+    });
+  response = await fetch(itemURL, {
+    method: "PUT",
+    body: JSON.stringify({ item: pack, revision: null }),
+  });
+  assert.equal(response.status, 401);
+  response = await fetch(origin + "/api/library");
+  assert.equal(response.status, 401);
+  const { "X-ThemeSpace-Companion": _header, ...noHeader } = companion;
+  const { "X-ThemeSpace-Owner": _owner, ...noOwner } = companion;
+  const { Cookie: _cookie, ...noCookie } = companion;
+  for (const [given, status] of [
+    [
+      {
+        ...headers,
+        Origin: "https://unrelated.example",
+        "X-ThemeSpace-Companion": "1",
+      },
+      403,
+    ],
+    [{ ...headers, Origin: "null" }, 403],
+    [{ ...companion, Origin: "chrome-extension://abc.evil.example" }, 403],
+    [noHeader, 403],
+    [noOwner, 403],
+    [noCookie, 401],
+    [{ ...companion, "X-ThemeSpace-Owner": "another-account" }, 409],
+  ] as [Record<string, string>, number][]) {
+    response = await put(null, given);
+    assert.equal(response.status, status, JSON.stringify(given.Origin));
+  }
+  response = await put(null, companion);
+  assert.equal(response.status, 200, await response.clone().text());
+  const revision = (await json(response)).revision as number;
+  assert.equal(
+    (await put(null, companion)).status,
+    409,
+    "Creating never overwrites",
+  );
+  assert.equal(
+    (await put(revision - 1, headers)).status,
+    409,
+    "A stale revision never overwrites",
+  );
+  assert.equal(
+    (await put(revision, headers, { ...pack, id: "other" })).status,
+    400,
+  );
+  response = await put(revision, headers, { ...pack, name: "Renamed" });
+  assert.equal((await json(response)).revision, revision + 1);
+  response = await fetch(origin + "/api/library", { headers });
+  assert.deepEqual((await json(response)).items, [
+    {
+      kind: "fonts",
+      id: pack.id,
+      item: { ...pack, name: "Renamed" },
+      revision: revision + 1,
+    },
+  ]);
+  response = await fetch(origin + "/api/draft", {
+    method: "PUT",
+    headers: companion,
+    body: JSON.stringify(source),
+  });
+  assert.equal(response.status, 403, "The Companion still can't write drafts");
+  response = await fetch(origin + "/api/themes", {
+    method: "POST",
+    headers: companion,
+    body: JSON.stringify(source),
+  });
+  assert.equal(response.status, 403, "The Companion still can't publish");
+  response = await fetch(`${itemURL}?revision=${revision}`, {
+    method: "DELETE",
+    headers: companion,
+  });
+  assert.equal(response.status, 409);
+  response = await fetch(`${itemURL}?revision=${revision + 1}`, {
+    method: "DELETE",
+    headers: companion,
+  });
+  assert.equal(response.status, 200);
+  response = await put(null, companion);
+  assert.ok(
+    ((await json(response)).revision as number) > revision + 1,
+    "Revisions never repeat",
+  );
+  response = await fetch(origin + "/api/library/theme/../x", {
+    method: "PUT",
+    headers,
+    body: "{}",
+  });
+  assert.notEqual(response.status, 200);
   response = await fetch(origin + "/api/themes/absent-theme");
   assert.equal(response.status, 404);
   response = await authRequest(
@@ -277,6 +432,10 @@ try {
     null,
     "Accounts cannot read another user's private draft",
   );
+  response = await fetch(origin + "/api/library", {
+    headers: { Cookie: otherCookie },
+  });
+  assert.deepEqual((await json(response)).items, [], "Libraries are private");
   response = await authRequest(
     "update-user",
     { name: "Renamed tester" },

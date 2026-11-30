@@ -64,8 +64,8 @@ export function ComponentLibrary({
           fontVariable(name).replace(/var\((--[^)]+)\)/g, (_, key) =>
             computed.getPropertyValue(key).trim(),
           );
-        const sans = family(theme.fonts.sans),
-          mono = family(theme.fonts.mono);
+        const sans = family(theme.fonts.body ?? "Geist"),
+          mono = family(theme.fonts.mono ?? "Geist Mono");
         const names = new Set(
           (sans + "," + mono)
             .split(",")
@@ -116,7 +116,7 @@ export function ComponentLibrary({
     return () => {
       active = false;
     };
-  }, [theme.fonts.sans, theme.fonts.mono]);
+  }, [theme.fonts.body, theme.fonts.mono]);
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (

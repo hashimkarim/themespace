@@ -22,7 +22,6 @@ export type CustomToken = {
 };
 export type StyleTokens = {
   radius: Record<string, number>;
-  fonts: { sans: string[]; mono: string[] };
   shadows: string[];
 };
 /** What the DOM collector reports. Pure data, so scanning is testable without a browser. */
@@ -37,7 +36,7 @@ export type ScanSample = {
   tokenFormats?: Record<string, "bare-hsl" | "color">;
   /** All other color custom properties active on :root. */
   customTokens?: Record<string, CustomToken>;
-  /** Non-color style tokens discovered on :root (radii, fonts, shadows). */
+  /** Non-color style tokens discovered on :root (radii, shadows). */
   styleTokens?: StyleTokens;
   backgrounds: { surface: Swatch[]; button: Swatch[]; input: Swatch[] };
   texts: { body: Swatch[]; link: Swatch[]; button: Swatch[] };
@@ -369,10 +368,6 @@ export function themeFromScan(sample: ScanSample): ScanResult {
     /* keep title */
   }
   const base = presets[0];
-  const sans =
-    sample.font && fontOptions.includes(sample.font)
-      ? sample.font
-      : base.fonts.sans;
   const theme = parseTheme({
     ...structuredClone(base),
     id: slugify(`site-${host}`),
@@ -382,7 +377,11 @@ export function themeFromScan(sample: ScanSample): ScanResult {
     license: "Unspecified",
     defaultAppearance: appearance,
     modes: { [appearance]: palette, [other]: generated },
-    fonts: { ...base.fonts, sans },
+    // Only a font the site really uses; scans never fill one in.
+    fonts:
+      sample.font && fontOptions.includes(sample.font)
+        ? { body: sample.font }
+        : {},
     style: {
       ...base.style,
       radius:
@@ -394,7 +393,6 @@ export function themeFromScan(sample: ScanSample): ScanResult {
   });
   const styleTokens: StyleTokens = sample.styleTokens ?? {
     radius: {},
-    fonts: { sans: [], mono: [] },
     shadows: [],
   };
   return { theme, appearance, anchors, tokens, customTokens, styleTokens };

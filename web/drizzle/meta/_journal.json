@@ -15,6 +15,13 @@
       "when": 1788702462556,
       "tag": "0001_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795999049870,
+      "tag": "0002_wakeful_rhino",
+      "breakpoints": true
     }
   ]
 }

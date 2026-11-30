@@ -1,3 +1,5 @@
+import { catalog } from "./font-catalog.js";
+
 export type Appearance = "dark" | "light";
 export const baseRoles = [
   "background",
@@ -13,6 +15,10 @@ export type BaseRole = (typeof baseRoles)[number];
 export type Palette = Record<BaseRole, string> & {
   overrides: Record<string, string>;
 };
+/** The kinds of typography a font can be chosen for. */
+export const fontRoles = ["body", "heading", "ui", "mono"] as const;
+export type FontRole = (typeof fontRoles)[number];
+export type FontFamilies = Partial<Record<FontRole, string>>;
 export interface Theme {
   schemaVersion: 1;
   id: string;
@@ -22,30 +28,67 @@ export interface Theme {
   license: "CC0-1.0" | "MIT" | "All rights reserved" | "Unspecified";
   defaultAppearance: Appearance;
   modes: Partial<Record<Appearance, Palette>>;
-  fonts: { sans: string; mono: string; size: number };
-  style: { radius: number; spacing: number; shadow: number; motion: number };
+  /** Only families the theme really has; a color theme has none. */
+  fonts: FontFamilies;
+  /** The pack those families were attached from. The theme keeps its own copy. */
+  fontPack?: { id: string; name: string; author: string };
+  style: {
+    size: number;
+    radius: number;
+    spacing: number;
+    shadow: number;
+    motion: number;
+  };
   targets: string[];
   parent?: { id: string; name: string; author: string; version?: number };
 }
 export type Resolved = Record<string, string>;
-export const fontOptions = [
-  "Geist",
-  "Inter",
-  "IBM Plex Sans",
-  "Space Grotesk",
-  "Plus Jakarta Sans",
-  "DM Sans",
-  "Rubik",
-  "system-ui",
+export type FontCategory = "sans" | "serif" | "display" | "hand" | "mono";
+export type CatalogFont = {
+  name: string;
+  category: FontCategory;
+  /** File and the weight or weight range it covers. */
+  files: [file: string, weight: string][];
+};
+/** The shipped families, then the stacks every device already has. */
+export const fontCatalog: CatalogFont[] = [
+  ...catalog.map(([name, category, ...files]) => ({
+    name,
+    category: category as FontCategory,
+    files: files as CatalogFont["files"],
+  })),
+  { name: "system-ui", category: "sans", files: [] },
+  { name: "ui-serif", category: "serif", files: [] },
+  { name: "ui-monospace", category: "mono", files: [] },
 ];
-export const monoOptions = [
-  "Geist Mono",
-  "JetBrains Mono",
-  "IBM Plex Mono",
-  "Fira Code",
-  "Source Code Pro",
-  "ui-monospace",
-];
+export const fontOptions = fontCatalog
+  .filter((f) => f.category !== "mono")
+  .map((f) => f.name);
+export const monoOptions = fontCatalog
+  .filter((f) => f.category === "mono")
+  .map((f) => f.name);
+/** Every family ThemeSpace ships; nothing else ever reaches CSS. */
+export const allFonts = [...fontOptions, ...monoOptions];
+const plainName = /^[A-Za-z0-9][A-Za-z0-9 -]{0,39}$/;
+/** Reads families by role, accepting the older single `sans` family. */
+export function parseFamilies(raw: unknown): FontFamilies {
+  const p = (raw && typeof raw === "object" ? raw : {}) as Record<
+    string,
+    unknown
+  >;
+  const out: FontFamilies = {};
+  for (const role of fontRoles) {
+    const family = p[role] ?? (role === "body" ? p.sans : undefined);
+    if (family === undefined || family === null) continue;
+    if (typeof family !== "string" || !plainName.test(family))
+      throw new Error("Choose a supported font family.");
+    // A newer ThemeSpace may know more families. Losing one font beats
+    // refusing the whole theme.
+    if (!allFonts.includes(family)) continue;
+    out[role] = family;
+  }
+  return out;
+}
 export const extraRoles = [
   "elevated",
   "input",
@@ -192,6 +235,61 @@ const number = (value: unknown, min: number, max: number, name: string) => {
     throw new Error(`Invalid ${name}.`);
   return value;
 };
+/** Families ThemeSpace once attached to its presets. Only used to recognize and drop them. */
+const assignedFonts: Record<string, [string, string]> = {
+  comfy: ["Plus Jakarta Sans", "JetBrains Mono"],
+  afterglow: ["DM Sans", "IBM Plex Mono"],
+  matcha: ["Plus Jakarta Sans", "IBM Plex Mono"],
+  tideline: ["Inter", "JetBrains Mono"],
+  papertrail: ["IBM Plex Sans", "IBM Plex Mono"],
+  orchid: ["Space Grotesk", "Fira Code"],
+  dracula: ["DM Sans", "Fira Code"],
+  "one-dark": ["Inter", "Fira Code"],
+  catppuccin: ["Plus Jakarta Sans", "JetBrains Mono"],
+  "tokyo-night": ["Space Grotesk", "JetBrains Mono"],
+  nord: ["Rubik", "Source Code Pro"],
+  gruvbox: ["IBM Plex Sans", "Fira Code"],
+  "rose-pine": ["DM Sans", "IBM Plex Mono"],
+  solarized: ["IBM Plex Sans", "Source Code Pro"],
+  kanagawa: ["IBM Plex Sans", "JetBrains Mono"],
+  everforest: ["DM Sans", "Fira Code"],
+  github: ["Inter", "JetBrains Mono"],
+  monokai: ["Inter", "Source Code Pro"],
+  ayu: ["Inter", "IBM Plex Mono"],
+  vesper: ["Geist", "Geist Mono"],
+  "synthwave-84": ["Space Grotesk", "Fira Code"],
+  flexoki: ["IBM Plex Sans", "IBM Plex Mono"],
+};
+/**
+ * Older themes always stored a font pair, so ThemeSpace filled one in. Drop
+ * the families it assigned and keep the ones someone chose or a scan found.
+ */
+function ownFonts(
+  fonts: Theme["fonts"],
+  theme: Theme,
+  legacy: boolean,
+): Theme["fonts"] {
+  if (!legacy) return fonts;
+  const same = (pair?: [string, string]) =>
+    !!pair && fonts.body === pair[0] && fonts.mono === pair[1];
+  const presetId = (id = "") => id.replace(/^preset-/, "");
+  const defaults: [string, string] = ["Geist", "Geist Mono"];
+  if (
+    same(defaults) ||
+    same(assignedFonts[presetId(theme.id)]) ||
+    same(assignedFonts[presetId(theme.parent?.id)]) ||
+    (theme.author === "Imported" && same(assignedFonts.comfy))
+  )
+    return {};
+  // Scans only ever read the sans family; the rest came from the Comfy preset.
+  if (theme.author === "ThemeSpace Companion")
+    return fonts.body &&
+      fonts.body !== defaults[0] &&
+      fonts.body !== assignedFonts.comfy[0]
+      ? { body: fonts.body }
+      : {};
+  return fonts;
+}
 export function parseTheme(value: unknown): Theme {
   const t = object(value);
   if (t.schemaVersion !== 1)
@@ -227,13 +325,9 @@ export function parseTheme(value: unknown): Theme {
     parsed[key] = { ...colors, overrides } as Palette;
   }
   if (!parsed[mode]) throw new Error("The default appearance is missing.");
-  const fonts = object(t.fonts),
+  const fonts = object(t.fonts ?? {}),
     style = object(t.style);
-  if (
-    !fontOptions.includes(String(fonts.sans)) ||
-    !monoOptions.includes(String(fonts.mono))
-  )
-    throw new Error("Choose a supported font family.");
+  const families = parseFamilies(fonts);
   if (
     !Array.isArray(t.targets) ||
     t.targets.length > 60 ||
@@ -265,12 +359,10 @@ export function parseTheme(value: unknown): Theme {
     license,
     defaultAppearance: mode,
     modes: parsed,
-    fonts: {
-      sans: String(fonts.sans),
-      mono: String(fonts.mono),
-      size: number(fonts.size, 11, 22, "font size"),
-    },
+    fonts: {},
     style: {
+      // Older themes kept the base size with the families.
+      size: number(style.size ?? fonts.size ?? 14, 11, 22, "font size"),
       radius: number(style.radius, 0, 24, "radius"),
       spacing: number(style.spacing, 2, 8, "spacing"),
       shadow: number(style.shadow, 0, 1, "shadow"),
@@ -287,6 +379,15 @@ export function parseTheme(value: unknown): Theme {
       ...(p.version === undefined
         ? {}
         : { version: number(p.version, 1, 1e9, "parent version") }),
+    };
+  }
+  theme.fonts = ownFonts(families, theme, "size" in fonts);
+  if (t.fontPack && Object.keys(theme.fonts).length) {
+    const pack = object(t.fontPack);
+    theme.fontPack = {
+      id: slugify(string(pack.id, 100, "font pack ID")),
+      name: string(pack.name, 80, "font pack name"),
+      author: string(pack.author, 80, "font pack author"),
     };
   }
   return theme;
@@ -335,8 +436,9 @@ function preset(
     license: extra?.license ?? "CC0-1.0",
     defaultAppearance: extra?.defaultAppearance ?? "dark",
     modes: { dark, light },
-    fonts: { sans: "Geist", mono: "Geist Mono", size: 14, ...extra?.fonts },
+    fonts: { ...extra?.fonts },
     style: {
+      size: 14,
       radius: 8,
       spacing: 4,
       shadow: 0.2,
@@ -371,7 +473,6 @@ export const presets: Theme[] = [
       "#946d24",
       "#b84251",
     ),
-    { fonts: { sans: "Plus Jakarta Sans", mono: "JetBrains Mono" } },
   ),
   preset(
     "afterglow",
@@ -397,7 +498,6 @@ export const presets: Theme[] = [
       "#906827",
       "#af4e58",
     ),
-    { fonts: { sans: "DM Sans", mono: "IBM Plex Mono" } },
   ),
   preset(
     "matcha",
@@ -423,7 +523,6 @@ export const presets: Theme[] = [
       "#8e6e34",
       "#a3534b",
     ),
-    { fonts: { sans: "Plus Jakarta Sans", mono: "IBM Plex Mono" } },
   ),
   preset(
     "tideline",
@@ -449,7 +548,6 @@ export const presets: Theme[] = [
       "#886d33",
       "#b05254",
     ),
-    { fonts: { sans: "Inter", mono: "JetBrains Mono" } },
   ),
   preset(
     "papertrail",
@@ -475,7 +573,6 @@ export const presets: Theme[] = [
       "#8c6a2b",
       "#a8574c",
     ),
-    { fonts: { sans: "IBM Plex Sans", mono: "IBM Plex Mono" } },
   ),
   preset(
     "orchid",
@@ -501,7 +598,6 @@ export const presets: Theme[] = [
       "#8b6c32",
       "#af5275",
     ),
-    { fonts: { sans: "Space Grotesk", mono: "Fira Code" } },
   ),
   preset(
     "dracula",
@@ -556,7 +652,6 @@ export const presets: Theme[] = [
     {
       author: "Dracula Theme",
       license: "MIT",
-      fonts: { sans: "DM Sans", mono: "Fira Code" },
     },
   ),
   preset(
@@ -612,7 +707,6 @@ export const presets: Theme[] = [
     {
       author: "Atom / One Dark",
       license: "MIT",
-      fonts: { sans: "Inter", mono: "Fira Code" },
       style: { radius: 6 },
     },
   ),
@@ -669,7 +763,6 @@ export const presets: Theme[] = [
     {
       author: "Catppuccin",
       license: "MIT",
-      fonts: { sans: "Plus Jakarta Sans", mono: "JetBrains Mono" },
       style: { radius: 10 },
     },
   ),
@@ -726,7 +819,6 @@ export const presets: Theme[] = [
     {
       author: "enkia",
       license: "MIT",
-      fonts: { sans: "Space Grotesk", mono: "JetBrains Mono" },
     },
   ),
   preset(
@@ -782,7 +874,6 @@ export const presets: Theme[] = [
     {
       author: "Arctic Ice Studio",
       license: "MIT",
-      fonts: { sans: "Rubik", mono: "Source Code Pro" },
       style: { radius: 6 },
     },
   ),
@@ -839,7 +930,6 @@ export const presets: Theme[] = [
     {
       author: "morhetz",
       license: "MIT",
-      fonts: { sans: "IBM Plex Sans", mono: "Fira Code" },
       style: { radius: 4 },
     },
   ),
@@ -896,7 +986,6 @@ export const presets: Theme[] = [
     {
       author: "Rosé Pine",
       license: "MIT",
-      fonts: { sans: "DM Sans", mono: "IBM Plex Mono" },
       style: { radius: 10 },
     },
   ),
@@ -953,7 +1042,6 @@ export const presets: Theme[] = [
     {
       author: "Ethan Schoonover",
       license: "MIT",
-      fonts: { sans: "IBM Plex Sans", mono: "Source Code Pro" },
       style: { radius: 4 },
     },
   ),
@@ -1010,7 +1098,6 @@ export const presets: Theme[] = [
     {
       author: "rebelot",
       license: "MIT",
-      fonts: { sans: "IBM Plex Sans", mono: "JetBrains Mono" },
     },
   ),
   preset(
@@ -1066,7 +1153,6 @@ export const presets: Theme[] = [
     {
       author: "sainnhe",
       license: "MIT",
-      fonts: { sans: "DM Sans", mono: "Fira Code" },
     },
   ),
   preset(
@@ -1122,7 +1208,6 @@ export const presets: Theme[] = [
     {
       author: "GitHub Primer",
       license: "MIT",
-      fonts: { sans: "Inter", mono: "JetBrains Mono" },
       style: { radius: 6 },
     },
   ),
@@ -1179,7 +1264,6 @@ export const presets: Theme[] = [
     {
       author: "Classic Monokai",
       license: "MIT",
-      fonts: { sans: "Inter", mono: "Source Code Pro" },
       style: { radius: 4 },
     },
   ),
@@ -1236,7 +1320,6 @@ export const presets: Theme[] = [
     {
       author: "Ayu Theme",
       license: "MIT",
-      fonts: { sans: "Inter", mono: "IBM Plex Mono" },
     },
   ),
   preset(
@@ -1292,7 +1375,6 @@ export const presets: Theme[] = [
     {
       author: "Rauno Freiberg",
       license: "MIT",
-      fonts: { sans: "Geist", mono: "Geist Mono" },
       style: { radius: 6, shadow: 0 },
     },
   ),
@@ -1349,7 +1431,6 @@ export const presets: Theme[] = [
     {
       author: "Robb Owen",
       license: "MIT",
-      fonts: { sans: "Space Grotesk", mono: "Fira Code" },
     },
   ),
   preset(
@@ -1406,7 +1487,6 @@ export const presets: Theme[] = [
       author: "Steph Ango",
       license: "MIT",
       defaultAppearance: "light",
-      fonts: { sans: "IBM Plex Sans", mono: "IBM Plex Mono" },
       style: { radius: 6 },
     },
   ),

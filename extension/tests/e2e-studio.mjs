@@ -92,7 +92,11 @@ try {
 
   // Check popup displays signed-in displayName and links to /account.
   await popup.reload();
-  await popup.waitForTimeout(500);
+  await popup.waitForFunction(
+    () => document.getElementById("account").textContent === "Companion User",
+    null,
+    { timeout: 20_000 },
+  );
   assert.equal(
     await popup.locator("#account").textContent(),
     "Companion User",

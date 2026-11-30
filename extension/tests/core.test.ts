@@ -9,6 +9,7 @@ import {
   tokenChannel,
   type ScanSample,
 } from "../src/core/scan";
+import { parseRules, readableCss } from "../src/core/overrides";
 import { planRemap } from "../src/core/remap";
 import { buildDualModeCss } from "../src/core/dual-mode";
 
@@ -278,7 +279,7 @@ test("custom :root tokens classify channels, remap accurately, and keep identity
   assert.ok(light.customTokens["--control-border"].value.includes("0.7"));
 });
 
-test("style tokens (radius, fonts, shadows, motion) remap when changed and keep identity on own scan", () => {
+test("style tokens (radius, shadows, motion) remap when changed and keep identity on own scan", () => {
   const styledSite: ScanSample = {
     ...lightSite,
     radius: 2,
@@ -288,10 +289,6 @@ test("style tokens (radius, fonts, shadows, motion) remap when changed and keep 
         "--radius-card": 4,
         "--radius-sm": 2,
       },
-      fonts: {
-        sans: ["--font-body", "--font-heading"],
-        mono: ["--font-mono"],
-      },
       shadows: ["--shadow-float"],
     },
   };
@@ -299,22 +296,17 @@ test("style tokens (radius, fonts, shadows, motion) remap when changed and keep 
   const own = planRemap(scan, scan.theme);
   assert.equal(own.style.radius, null);
   assert.deepEqual(own.style.radiusTokens, {});
-  assert.equal(own.style.sans, null);
-  assert.deepEqual(own.style.fontTokens, {});
   assert.equal(own.style.shadow, null);
 
   const rounded = structuredClone(scan.theme);
   rounded.style.radius = 16;
   rounded.style.shadow = 0;
   rounded.style.motion = 0;
-  rounded.fonts.sans = "Space Grotesk";
-  rounded.fonts.mono = "JetBrains Mono";
   const next = planRemap(scan, rounded, "light");
   assert.equal(next.style.radius, 16);
   assert.equal(next.style.radiusTokens["--radius-control"], "16px");
   assert.equal(next.style.radiusTokens["--radius-card"], "22px");
   assert.equal(next.style.radiusTokens["--radius-sm"], "10px");
-  assert.ok(next.style.fontTokens["--font-body"].includes("Space Grotesk"));
   assert.equal(next.style.shadowTokens["--shadow-float"], "none");
   assert.equal(next.style.motion, 0);
 });
@@ -407,4 +399,74 @@ test("dark site white button text never hijacks white headings onto dark accentF
   assert.ok(parseInt(heading.slice(1, 3), 16) > 150, `heading stayed light: ${heading}`);
   assert.ok(parseInt(fgDark.slice(1, 3), 16) > 150, `--fgColor-default stayed light in dark mode: ${fgDark}`);
   assert.ok(parseInt(fgLight.slice(1, 3), 16) < 120, `--fgColor-default flipped dark in light mode: ${fgLight}`);
+});
+
+test("a scan stores the site's own font, and none when it isn't known", () => {
+  assert.deepEqual(themeFromScan(lightSite).theme.fonts, { body: "Inter" });
+  assert.deepEqual(themeFromScan({ ...lightSite, font: "Verdana" }).theme.fonts, {});
+});
+
+test("hover colors follow the theme: accent-colored text and state shades", () => {
+  const token = (hex: string) => ({ hex, alpha: 1, format: "color" as const });
+  const site = (accentText: string): ScanSample => ({
+    ...lightSite,
+    page: "#020f1b",
+    backgrounds: {
+      surface: [{ hex: "#010b14", weight: 400_000 }],
+      button: [{ hex: "#9fc62d", weight: 9_000 }],
+      input: [],
+    },
+    texts: {
+      body: [{ hex: "#f3f4f5", weight: 50_000 }],
+      link: [{ hex: "#9fc62d", weight: 900 }],
+      button: [{ hex: "#020f1b", weight: 900 }],
+    },
+    borders: [{ hex: "#2b2f35", weight: 900 }],
+    customTokens: {
+      "--accent": token("#9fc62d"),
+      "--accent-text": token(accentText),
+      "--on-accent": token("#020f1b"),
+      "--accent-hover": token("#b1d94e"),
+      "--btn-bg": token("#061532"),
+      "--btn-hover": token("#1c3570"),
+    },
+  });
+  const theme = presets.find((p) => p.id === "synthwave-84")!;
+  const c = resolve(theme, "dark");
+  const lime = themeFromScan(site("#9fc62d"));
+  const map = planRemap(lime, theme, "dark").customTokens;
+  assert.equal(map["--accent-text"].hex, c.accent, "accent-colored text becomes the accent");
+  assert.equal(map["--on-accent"].hex, c.accentForeground);
+  // The same name holding the label color still means text on the accent.
+  const label = planRemap(themeFromScan(site("#020f1b")), theme, "dark");
+  assert.equal(label.customTokens["--accent-text"].hex, c.accentForeground);
+  // State shades move with their resting color.
+  const rgbOf = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const btn = rgbOf(map["--btn-bg"].hex), hover = rgbOf(map["--btn-hover"].hex);
+  const from = rgbOf("#061532"), to = rgbOf("#1c3570");
+  hover.forEach((v, i) => assert.ok(Math.abs(v - btn[i] - (to[i] - from[i])) <= 1));
+  assert.deepEqual(planRemap(lime, lime.theme).customTokens, {}, "own scan changes nothing");
+});
+
+test("override rules can only style, and generate plain CSS", () => {
+  const rule = { selector: ".card", state: "" as const, theme: null, values: { background: "@accent", radius: "8" } };
+  const hover = { selector: "a, .b:is(i, b)", state: "hover" as const, theme: "x", values: { color: "#ff0000" } };
+  assert.deepEqual(parseRules(JSON.parse(JSON.stringify([rule, hover]))), [rule, hover]);
+  for (const bad of [
+    { ...rule, selector: "a{}b" },
+    { ...rule, selector: "a;b" },
+    { ...rule, selector: "@import 'x'" },
+    { ...rule, selector: "" },
+    { ...rule, values: { color: "red;}*{color:blue" } },
+    { ...rule, values: { color: "url(//x)" } },
+    { ...rule, values: { background: "@constructor" } },
+    { ...rule, values: { font: "Evil" } },
+    { ...rule, values: { radius: "8px;x" } },
+    null,
+  ])
+    assert.deepEqual(parseRules([bad]), [], JSON.stringify(bad));
+  assert.equal(parseRules([{ ...rule, state: "constructor" }])[0].state, "");
+  const css = readableCss([rule, hover], presets[0], "dark");
+  assert.ok(css.includes(`.card {\n  background-color: ${resolve(presets[0], "dark").accent} !important;`));
+  assert.ok(css.includes("a:hover, .b:is(i, b):hover {"), css);
 });

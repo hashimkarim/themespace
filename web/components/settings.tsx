@@ -6,6 +6,7 @@ import {
   Sun,
   Palette,
   HardDrive,
+  Type,
   RotateCcw,
   Download,
   Upload,
@@ -16,6 +17,14 @@ import { parsePreferences, appliedSiteTheme } from "@/lib/preferences";
 import { downloadBlob } from "@/lib/bundle";
 import { useSitePreferences } from "./site-preferences";
 import { ThemedSelect } from "./ui/select";
+import { FontPicker } from "./font-picker";
+import {
+  fontRoleLabels,
+  fontRoles,
+  starterPacks,
+  type FontChoice,
+} from "@/lib/fonts";
+const siteFont = { value: "none", label: "Site default" };
 export function SettingsPage({
   draft,
   notify,
@@ -35,6 +44,14 @@ export function SettingsPage({
     input = useRef<HTMLInputElement>(null),
     [importError, setImportError] = useState("");
 
+  // The chosen pack may be someone's own, so list it even when it isn't a starter.
+  const packChoices = [
+    ...(settings.fonts.pack &&
+    !starterPacks.some((p) => p.id === settings.fonts.pack!.id)
+      ? [settings.fonts.pack]
+      : []),
+    ...starterPacks,
+  ];
   const active = appliedSiteTheme(settings);
   function useDraft() {
     try {
@@ -233,6 +250,103 @@ export function SettingsPage({
                 Apply snapshot
               </button>
             </div>
+          </section>
+          <section className="settings-section panel">
+            <div className="settings-section-heading">
+              <Type size={19} />
+              <div>
+                <h2>Fonts</h2>
+                <p>Tracked separately. Changing your theme keeps your fonts.</p>
+              </div>
+            </div>
+            <label className="setting-row">
+              <span>
+                <strong>Font source</strong>
+                <small>
+                  Sync uses the selected theme&apos;s fonts, or the site&apos;s
+                  own when it has none.
+                </small>
+              </span>
+              <ThemedSelect
+                label="Font source"
+                value={settings.fonts.mode}
+                onValueChange={(mode) =>
+                  update({
+                    fonts: {
+                      ...settings.fonts,
+                      mode: mode as FontChoice["mode"],
+                    },
+                  })
+                }
+                options={[
+                  { value: "sync", label: "Sync with selected theme" },
+                  { value: "pack", label: "Font pack" },
+                  { value: "single", label: "Single font" },
+                  { value: "multi", label: "Multi-font" },
+                ]}
+              />
+            </label>
+            {settings.fonts.mode === "pack" && (
+              <label className="setting-row">
+                <span>
+                  <strong>Font pack</strong>
+                  <small>Make and find more on the Fonts page.</small>
+                </span>
+                <ThemedSelect
+                  label="Font pack"
+                  value={settings.fonts.pack?.id ?? "none"}
+                  onValueChange={(id) =>
+                    update({
+                      fonts: {
+                        ...settings.fonts,
+                        pack: packChoices.find((p) => p.id === id),
+                      },
+                    })
+                  }
+                  options={[
+                    siteFont,
+                    ...packChoices.map((p) => ({ value: p.id, label: p.name })),
+                  ]}
+                />
+              </label>
+            )}
+            {settings.fonts.mode === "single" && (
+              <label className="setting-row">
+                <span>
+                  <strong>All typography</strong>
+                </span>
+                <FontPicker
+                  label="Font for all typography"
+                  none="Site default"
+                  value={settings.fonts.single}
+                  onValueChange={(single) =>
+                    update({ fonts: { ...settings.fonts, single } })
+                  }
+                />
+              </label>
+            )}
+            {settings.fonts.mode === "multi" &&
+              fontRoles.map((role) => (
+                <label className="setting-row" key={role}>
+                  <span>
+                    <strong>{fontRoleLabels[role]}</strong>
+                  </span>
+                  <FontPicker
+                    label={`${fontRoleLabels[role]} font`}
+                    none="Site default"
+                    category={role === "mono" ? "mono" : "all"}
+                    value={settings.fonts.multi[role]}
+                    onValueChange={(family) =>
+                      update({
+                        fonts: {
+                          ...settings.fonts,
+                          multi: { ...settings.fonts.multi, [role]: family },
+                        },
+                      })
+                    }
+                  />
+                </label>
+              ))}
           </section>
           <section className="settings-section panel">
             <div className="settings-section-heading">

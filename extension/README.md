@@ -40,13 +40,35 @@ exact and keeps hover states. Colors the tokens don't cover are recolored
 through computed styles with recorded inline overrides. New content is followed
 with a `MutationObserver`, images are never touched, and revert is exact.
 
-**The server API stays same-origin.** The extension reads public themes, your
-session, and your saved draft. Everything that writes goes through the
-ThemeSpace page itself: a bridge script, running only on themespace.app and
-local dev, relays the editor's live draft to the extension and hands
-picked-up themes to the editor. You publish with the site's own signed-in UI.
-Bridge messages are accepted only from the ThemeSpace window itself, and only
-when its address is the one the extension is set to sync with.
+**Fonts are separate from colors.** A font pack names a family for body text,
+headings, controls, and code. Use one alone, or attach it to a theme, which
+keeps its own copy. Families come from the fonts shipped with the extension, so
+they load under any site's policy and never contact a font host.
+
+**Custom mode lives on the page.** A popup closes on the first click outside it,
+so editing happens in a floating panel that stays through scrolling, clicks, and
+reloads. Its shadow root is closed, it ignores untrusted events, and scanning
+and theming skip it. Editing a preset that isn't yours makes your own copy.
+
+**The picker measures instead of guessing.** For the element you point at, it
+replays theming with each theme value changed in turn and reports the one that
+moves that color. When none does, it says so.
+
+**Overrides are rules, not free text.** Each is a selector, a known property, and
+a checked value, so the CSS it writes can style but never load anything. Theming
+writes inline styles, which outrank any stylesheet, so it steps aside for every
+property an override sets. Overrides belong to one site, so they stay out of
+themes and sync, and travel only in a backup.
+
+**Sync can't lose an edit.** Every preset has a revision, and a save only lands
+on the revision the device last saw. Changes on both sides wait for you to
+choose. Scans join only once you customize them.
+
+**One endpoint accepts the extension.** Drafts and publishing stay same-origin:
+a bridge script on themespace.app relays the editor's live draft and hands over
+picked-up themes, and you publish with the site's own signed-in UI. Only the
+private preset library takes requests from an extension origin, with your
+session, a named account, and a header no other site can send.
 
 **Least privilege.** One-off previews and scans use `activeTab`. Access to a
 site is requested only when you pin a theme to it, and only for that site.
@@ -62,6 +84,7 @@ npm run watch        # dev build + watch src/static and auto-reload unpacked Chr
 npm test             # scan/apply core
 npm run e2e          # real Chromium with the extension loaded (needs Chromium)
 npm run e2e:studio -- http://localhost:5173   # against a running ThemeSpace dev server
+npm run e2e:sync -- http://localhost:5173     # signed-in preset sync against a dev server
 npm run e2e:real     # apply, revert, and scan on public sites (test-only broad access)
 ```
 

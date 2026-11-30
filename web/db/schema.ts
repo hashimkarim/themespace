@@ -1,6 +1,7 @@
 import {
   index,
   integer,
+  primaryKey,
   sqliteTable,
   text,
   uniqueIndex,
@@ -102,6 +103,40 @@ export const publishedThemes = sqliteTable(
   (table) => [
     index("idx_themes_published_at").on(table.publishedAt),
     uniqueIndex("idx_themes_owner_source_version").on(
+      table.ownerId,
+      table.sourceId,
+      table.version,
+    ),
+  ],
+);
+/** Private presets a person edits on any of their devices. */
+export const libraryItems = sqliteTable(
+  "library_items",
+  {
+    ownerId: text("owner_id").notNull(),
+    kind: text("kind").notNull(),
+    itemId: text("item_id").notNull(),
+    body: text("body").notNull(),
+    revision: integer("revision").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.ownerId, table.kind, table.itemId] }),
+  ],
+);
+export const publishedFonts = sqliteTable(
+  "published_fonts",
+  {
+    id: text("id").primaryKey(),
+    ownerId: text("owner_id").notNull(),
+    sourceId: text("source_id").notNull(),
+    body: text("body").notNull(),
+    version: integer("version").notNull(),
+    publishedAt: text("published_at").notNull(),
+  },
+  (table) => [
+    index("idx_fonts_published_at").on(table.publishedAt),
+    uniqueIndex("idx_fonts_owner_source_version").on(
       table.ownerId,
       table.sourceId,
       table.version,

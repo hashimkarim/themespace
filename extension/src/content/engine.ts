@@ -14,8 +14,13 @@ import {
   type ScanResult,
   type ScanSample,
 } from "../core/scan";
+import { resolve } from "../../../web/lib/theme";
 import { planRemap, type Remap } from "../core/remap";
 import { buildDualModeCss, type SiteThemeMechanism } from "../core/dual-mode";
+import { parseFontChoice, resolveFonts } from "../../../web/lib/fonts";
+import { FontLayer } from "./fonts";
+import { OverrideLayer } from "./overrides";
+import { themeColors } from "../core/overrides";
 import type { Appearance, Theme } from "../../../web/lib/theme";
 import type {
   AppearanceChoice,
@@ -56,6 +61,8 @@ const svgProps: [string, Channel][] = [
   ["fill", "text"],
   ["stroke", "text"],
 ];
+/** Marks properties themed through a variable, so a state override can win. */
+const STATE_ATTR = "data-ts-state";
 /** Color values inside a computed gradient. */
 const colorFunction =
   /(?:rgba?|hsla?|lab|lch|oklab|oklch|color)\([^()]*\)|#[0-9a-f]{3,8}\b/gi;
@@ -78,7 +85,21 @@ const inherited = new Set([
  * Tier 2 recolors every other color with recorded inline overrides, which
  * revert restores exactly.
  */
+/** Which theme value decides a color, found by changing each and seeing what moves. */
+export type Provenance = {
+  prop: string;
+  label: string;
+  color: string;
+  /** The theme value to change, or null when none has any effect on it. */
+  role: string | null;
+  /** The element it actually comes from, when it isn't this one. */
+  from?: Element;
+};
 class Engine {
+  readonly overrides = new OverrideLayer();
+  private theme: Theme | null = null;
+  private pair: ({ theme: Theme; mode: Appearance } & Record<string, unknown>) | null =
+    null;
   private sample: ScanSample | null = null;
   private scan: ScanResult | null = null;
   /** Original computed value per element and property, for everything we changed. */
@@ -162,6 +183,7 @@ class Engine {
     this.remap = nextRemap;
     this.updateTokenSets(nextRemap);
     this.status = { ...this.status, appearance: next };
+    if (this.theme) this.overrides.attach(this.theme, next);
 
     this.recolorSvgFilters();
     for (const ref of this.touched) {
@@ -205,6 +227,11 @@ class Engine {
     return this.sample?.page ?? "#ffffff";
   }
 
+  /** The font the site itself uses, when it's one ThemeSpace knows. */
+  siteFont() {
+    return this.scan?.theme.fonts.body;
+  }
+
   /** The site's own colors, read before any theme touches them. */
   siteSample() {
     return this.sample ?? collect();
@@ -218,6 +245,7 @@ class Engine {
       this.scan = themeFromScan(this.sample);
       this.siteTheme = detectSiteTheme(this.scan.appearance);
     }
+    this.theme = theme;
     const scan = this.scan!;
     // Capture the original canvas color before rewriting any :root custom properties.
     this.canvas ??= this.canvasColor();
@@ -248,11 +276,13 @@ class Engine {
       // the dual-mode stylesheet can switch cleanly when the site toggles theme.
       for (const prop of [...this.rootSaved.keys()]) this.restoreRoot(prop);
 
-      const css = buildDualModeCss(mech, darkRemap, lightRemap, {
-        tokenFormats: formats,
-        canvas: this.canvas,
-        textAnchor: text,
-      });
+      this.dualCss = (dark, light) =>
+        buildDualModeCss(mech, dark, light, {
+          tokenFormats: formats,
+          canvas: this.canvas!,
+          textAnchor: text,
+        });
+      const css = this.dualCss(darkRemap, lightRemap);
       if (!this.themeSheet) this.themeSheet = new CSSStyleSheet();
       this.themeSheet.replaceSync(css);
       if (!document.adoptedStyleSheets.includes(this.themeSheet)) {
@@ -285,7 +315,6 @@ class Engine {
         ...Object.keys(remap.tokens),
         ...Object.keys(remap.customTokens),
         ...Object.keys(remap.style.radiusTokens),
-        ...Object.keys(remap.style.fontTokens),
         ...Object.keys(remap.style.shadowTokens),
       ]);
       for (const prop of [...this.rootSaved.keys()]) {
@@ -304,9 +333,6 @@ class Engine {
       for (const [name, value] of Object.entries(remap.style.radiusTokens)) {
         this.setRoot(name, value);
       }
-      for (const [name, value] of Object.entries(remap.style.fontTokens)) {
-        this.setRoot(name, value);
-      }
       for (const [name, value] of Object.entries(remap.style.shadowTokens)) {
         this.setRoot(name, value);
       }
@@ -321,22 +347,6 @@ class Engine {
         );
     }
 
-    // Apply sans font on body when the site doesn't expose :root font tokens.
-    if (document.body) {
-      if (
-        remap.style.sans &&
-        !Object.keys(remap.style.fontTokens).length
-      ) {
-        this.setProp(
-          document.body,
-          "font-family",
-          this.original(document.body, getComputedStyle(document.body), "font-family"),
-          remap.style.sans,
-        );
-      } else if (this.originals.get(document.body)?.has("font-family")) {
-        this.restoreProp(document.body, "font-family");
-      }
-    }
     // Toggle reduced-motion stylesheet when the theme disables motion.
     if (remap.style.motion === 0) {
       if (!this.stillSheet) {
@@ -645,6 +655,7 @@ class Engine {
 
   private recolor(el: Element) {
     const remap = this.remap;
+    this.overrides.seen(el);
     if (
       !remap ||
       isSkipped(el) ||
@@ -858,6 +869,20 @@ class Engine {
     );
     const bg = this.backdrop(el, true);
     if (contrastRatio(now.hex, bg) >= want) return;
+    // Button text on a button is a pair the theme chose on purpose.
+    const mode = this.status.appearance ?? this.remap!.appearance;
+    if (
+      this.theme &&
+      (this.pair?.theme !== this.theme || this.pair.mode !== mode)
+    )
+      this.pair = { theme: this.theme, mode, ...resolve(this.theme, mode) };
+    const pair = this.pair as unknown as Record<string, string> | null;
+    if (
+      pair &&
+      distance(now.hex, pair.accentForeground) <= 6 &&
+      distance(bg, pair.accentFill) <= 24
+    )
+      return;
     const toward =
       contrastRatio("#ffffff", bg) > contrastRatio("#000000", bg)
         ? "#ffffff"
@@ -879,6 +904,11 @@ class Engine {
     original: string,
     value: string,
   ) {
+    const owner = this.overrides.active ? this.overrides.owns(el, prop) : null;
+    if (owner === "all") return this.restoreProp(el, prop);
+    const through = owner === "state";
+    if (through && !this.stateSheet) this.stateSheet = this.makeStateSheet();
+    const name = through ? `--tso-${prop.replace(/^-+/, "")}` : prop;
     let originals = this.originals.get(el);
     if (!originals) this.originals.set(el, (originals = new Map()));
     if (!originals.has(prop)) originals.set(prop, original);
@@ -891,16 +921,38 @@ class Engine {
         this.touched.add(ref);
       }
     }
-    if (!saved.has(prop))
-      saved.set(prop, {
-        value: el.style.getPropertyValue(prop),
-        priority: el.style.getPropertyPriority(prop),
+    if (!saved.has(name))
+      saved.set(name, {
+        value: el.style.getPropertyValue(name),
+        priority: el.style.getPropertyPriority(name),
       });
-    el.style.setProperty(prop, value, "important");
+    el.style.setProperty(name, value, "important");
+    if (through) {
+      const marks = new Set(el.getAttribute(STATE_ATTR)?.split(" "));
+      marks.delete("");
+      marks.add(name.slice(2));
+      el.setAttribute(STATE_ATTR, [...marks].join(" "));
+    }
     let applied = this.applied.get(el);
     if (!applied) this.applied.set(el, (applied = new Map()));
     // Store the browser's serialization, which is what we'll read back.
-    applied.set(prop, el.style.getPropertyValue(prop));
+    applied.set(name, el.style.getPropertyValue(name));
+  }
+
+  private stateSheet: CSSStyleSheet | null = null;
+  /** Zero specificity, so any of the person's state rules outranks it. */
+  private makeStateSheet() {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(
+      [...colorProps, ...svgProps, ["background-image"], ["border-radius"], ["box-shadow"]]
+        .map(([prop]) => {
+          const name = `tso-${prop.replace(/^-+/, "")}`;
+          return `:where([${STATE_ATTR}~="${name}"]){${prop}:var(--${name})!important}`;
+        })
+        .join(""),
+    );
+    document.adoptedStyleSheets = [sheet, ...document.adoptedStyleSheets];
+    return sheet;
   }
 
   /** Whether every value we set on this element is still there (our own writes are). */
@@ -920,19 +972,34 @@ class Engine {
   }
 
   private restoreProp(el: Element, prop: string) {
-    const saved = this.saved.get(el)?.get(prop);
+    const through = `--tso-${prop.replace(/^-+/, "")}`;
+    if (this.saved.get(el)?.has(through)) {
+      this.restoreName(el, through, prop);
+      const marks = (el.getAttribute(STATE_ATTR) ?? "")
+        .split(" ")
+        .filter((m) => m && m !== through.slice(2));
+      if (marks.length) el.setAttribute(STATE_ATTR, marks.join(" "));
+      else el.removeAttribute(STATE_ATTR);
+    }
+    this.restoreName(el, prop, prop);
+  }
+  private restoreName(el: Element, name: string, prop: string) {
+    const saved = this.saved.get(el)?.get(name);
     if (!saved || !(el instanceof HTMLElement || el instanceof SVGElement))
       return;
-    if (saved.value) el.style.setProperty(prop, saved.value, saved.priority);
-    else el.style.removeProperty(prop);
-    this.saved.get(el)!.delete(prop);
+    if (saved.value) el.style.setProperty(name, saved.value, saved.priority);
+    else el.style.removeProperty(name);
+    this.saved.get(el)!.delete(name);
     this.originals.get(el)?.delete(prop);
-    this.applied.get(el)?.delete(prop);
+    this.applied.get(el)?.delete(name);
   }
 
   private restore(el: Element) {
-    for (const prop of [...(this.saved.get(el)?.keys() ?? [])])
-      this.restoreProp(el, prop);
+    for (const name of [...(this.saved.get(el)?.keys() ?? [])])
+      if (name.startsWith("--tso-")) {
+        this.restoreName(el, name, name);
+        el.removeAttribute(STATE_ATTR);
+      } else this.restoreProp(el, name);
     this.forget(el);
   }
 
@@ -959,6 +1026,13 @@ class Engine {
     if (this.svgReflushTimer !== null) {
       cancelAnimationFrame(this.svgReflushTimer);
       this.svgReflushTimer = null;
+    }
+    if (this.stateSheet) {
+      const sheet = this.stateSheet;
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+        (s) => s !== sheet,
+      );
+      this.stateSheet = null;
     }
     if (this.stillSheet) {
       document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
@@ -993,8 +1067,217 @@ class Engine {
 
   revert() {
     this.pauseTransitions();
+    this.overrides.detach();
     this.release();
     this.status = { applied: false };
+  }
+
+  private dualCss: ((dark: Remap, light: Remap) => string) | null = null;
+
+  /** Show a person's rules, giving back or taking over whatever changed hands. */
+  setOverrides(raw: unknown) {
+    if (!this.theme || !this.status.applied) return;
+    if (!this.overrides.active && Array.isArray(raw) && !raw.length) {
+      this.overrides.attach(this.theme, this.status.appearance!);
+      return;
+    }
+    this.pauseTransitions();
+    const release = () => {
+      if (!this.overrides.active) return;
+      for (const el of allElements(document.documentElement))
+        if (this.overrides.matches(el)) this.restore(el);
+    };
+    release();
+    this.overrides.set(raw, this.theme);
+    release();
+    this.overrides.attach(this.theme, this.status.appearance!);
+    for (const el of allElements(document.documentElement)) this.queue.add(el);
+    this.flush(40);
+  }
+
+  /** The color a property paints: its own, or the first color of a gradient. */
+  private paint(value: string) {
+    if (!value || value === "none" || value.startsWith("url(")) return null;
+    const first = value.includes("gradient(")
+      ? (value.match(colorFunction)?.[0] ?? "")
+      : value;
+    const color = first ? toRgba(first) : null;
+    return color && color.alpha > 0 ? color : null;
+  }
+
+  /** For one element: every color it shows, and the theme value behind each. */
+  inspect(el: Element): Provenance[] {
+    const theme = this.theme,
+      scan = this.scan,
+      appearance = this.status.appearance;
+    if (!theme || !scan || !appearance || !this.remap) return [];
+    this.pauseTransitions();
+    type Look = Provenance & { node: Element; css: string; channel: Channel };
+    const looks: Look[] = [];
+    const add = (node: Element, css: string, label: string, channel: Channel) => {
+      const shown = this.paint(getComputedStyle(node).getPropertyValue(css));
+      if (!shown) return false;
+      looks.push({
+        prop: css,
+        label,
+        color: shown.hex,
+        role: null,
+        ...(node === el ? {} : { from: node }),
+        node,
+        css,
+        channel,
+      });
+      return true;
+    };
+    const ground = (node: Element) =>
+      add(node, "background-image", node === el ? "Background" : "Behind it", "bg") ||
+      add(node, "background-color", node === el ? "Background" : "Behind it", "bg");
+    for (let node: Element | null = el; node; node = node.parentElement ?? ((node.getRootNode() as ShadowRoot).host ?? null))
+      if (ground(node)) break;
+    const style = getComputedStyle(el);
+    const graphic = el instanceof SVGElement;
+    if (graphic) {
+      add(el, "fill", "Fill", "text");
+      add(el, "stroke", "Line", "text");
+    } else if (el.textContent?.trim() || el.matches("input, textarea, select") || el.querySelector("svg"))
+      add(el, "color", "Text", "text");
+    for (const side of ["top", "right", "bottom", "left"])
+      if (
+        parseFloat(style.getPropertyValue(`border-${side}-width`)) &&
+        style.getPropertyValue(`border-${side}-style`) !== "none"
+      ) {
+        add(el, `border-${side}-color`, "Border", "border");
+        break;
+      }
+
+    const read = (look: Look, remap: Remap) => {
+      // The canvas is painted by us, from the page's own color.
+      if (look.node === document.documentElement && look.css === "background-color")
+        return remap.color(this.canvas ?? "#ffffff", "bg");
+      return (
+        this.paint(getComputedStyle(look.node).getPropertyValue(look.css))?.hex ?? look.color
+      );
+    };
+    // Values written onto elements one by one: the element's own, and any an
+    // ancestor passes down. Each trial replays them exactly as theming would.
+    const written: { el: HTMLElement | SVGElement; name: string; original: string; channel: Channel }[] = [];
+    for (const { node, css, channel } of looks)
+      for (let n: Element | null = node; n; n = inherited.has(css) ? (n.parentElement ?? (n.getRootNode() as ShadowRoot).host ?? null) : null) {
+        const original = this.originals.get(n)?.get(css);
+        const through = `--tso-${css.replace(/^-+/, "")}`;
+        const name = this.saved.get(n)?.has(through) ? through : css;
+        if (
+          original !== undefined &&
+          (n instanceof HTMLElement || n instanceof SVGElement) &&
+          !written.some((w) => w.el === n && w.name === name)
+        )
+          written.push({ el: n, name, original, channel });
+      }
+    const replay = (remap: Remap, use: () => void) => {
+      const before = written.map(
+        ({ el, name }) => [el.style.getPropertyValue(name), el.style.getPropertyPriority(name)] as const,
+      );
+      for (const { el, name, original, channel } of written)
+        el.style.setProperty(
+          name,
+          original.replace(colorFunction, (match) => {
+            const c = toRgba(match);
+            return c
+              ? formatColor({ hex: remap.color(c.hex, channel), alpha: c.alpha })
+              : match;
+          }),
+          "important",
+        );
+      use();
+      written.forEach(({ el, name }, i) => {
+        const [value, priority] = before[i];
+        if (value) el.style.setProperty(name, value, priority);
+        else el.style.removeProperty(name);
+      });
+    };
+    const root = document.documentElement.style;
+    const formats = this.sample?.tokenFormats ?? {};
+    const trial = (changed: Theme, use: (remap: Remap) => void) => {
+      const remap = planRemap(scan, changed, appearance);
+      if (this.dualRemaps && this.dualCss && this.themeSheet) {
+        const before = this.dualCss(this.dualRemaps.dark, this.dualRemaps.light);
+        this.themeSheet.replaceSync(
+          this.dualCss(
+            appearance === "dark" ? remap : this.dualRemaps.dark,
+            appearance === "light" ? remap : this.dualRemaps.light,
+          ),
+        );
+        replay(remap, () => use(remap));
+        this.themeSheet.replaceSync(before);
+        return;
+      }
+      const values: [string, string][] = [
+        ...Object.entries(remap.tokens).map(([n, v]): [string, string] => [
+          n,
+          formats[n] === "bare-hsl" ? bareHsl(v) : v,
+        ]),
+        ...Object.entries(remap.customTokens).map(([n, v]): [string, string] => [n, v.value]),
+      ];
+      const before = values.map(
+        ([n]) => [n, root.getPropertyValue(n), root.getPropertyPriority(n)] as const,
+      );
+      for (const [n, v] of values) root.setProperty(n, v, "important");
+      replay(remap, () => use(remap));
+      for (const [n, v, priority] of before)
+        if (v) root.setProperty(n, v, priority);
+        else root.removeProperty(n);
+    };
+    // The same replay with nothing changed, so only the change itself can show.
+    let normal: string[] = [];
+    trial(theme, (remap) => {
+      normal = looks.map((look) => read(look, remap));
+    });
+    const moved = looks.map(() => ({ role: null as string | null, by: 8 }));
+    const palette = theme.modes[appearance]!;
+    const now = resolve(theme, appearance);
+    for (const [role] of themeColors) {
+      // Far from the current value, so a real dependency can't be missed.
+      const far = toHex(channels(now[role]).map((c) => (c + 128) % 256));
+      const changed: Theme = {
+        ...theme,
+        modes: {
+          ...theme.modes,
+          [appearance]: {
+            ...palette,
+            ...(role in palette ? { [role]: far } : {}),
+            overrides: {
+              ...palette.overrides,
+              ...(role in palette ? {} : { [role]: far }),
+            },
+          },
+        },
+      };
+      trial(changed, (remap) =>
+        looks.forEach((look, i) => {
+          const next = read(look, remap);
+          if (distance(next, normal[i]) <= 8) return;
+          // Landing near the trial color means it's the value itself, which
+          // outranks anything merely derived from it (automatic button text
+          // moves with the button, but has its own value).
+          const by =
+            distance(next, normal[i]) + (distance(next, far) < 90 ? 10_000 : 0) +
+            // With no button color of its own, a theme's buttons use the accent.
+            // Either would work; Buttons is the one that changes only buttons.
+            (role === "accentFill" && look.channel === "bg" ? 1000 : 0);
+          if (by > moved[i].by) moved[i] = { role, by };
+        }),
+      );
+    }
+    return looks.map(({ node, css, channel: _c, ...look }, i) => ({
+      ...look,
+      role:
+        this.overrides.owns(node, css) === "all" ? null : moved[i].role,
+    }));
+  }
+
+  /** What a resting override currently decides on an element. */
+  overridden(el: Element, prop: string) {
+    return this.overrides.owns(el, prop) === "all";
   }
 
   getStatus() {
@@ -1011,15 +1294,54 @@ declare global {
 // Injected on demand and by registered content scripts; only the first copy listens.
 if (!window.__themespaceCompanion) {
   const engine = (window.__themespaceCompanion = new Engine());
+  const fonts = new FontLayer();
+  let activeTheme: Theme | null = null;
+  // A person can ask for fonts on a page with no theme, until they leave it.
+  let fontsOnly = false;
+  const showFonts = (raw: unknown, asked = false) => {
+    const choice = parseFontChoice(raw);
+    if (!activeTheme) {
+      if (asked) fontsOnly = choice.mode !== "sync";
+      return fontsOnly ? fonts.apply(resolveFonts(choice)) : fonts.clear();
+    }
+    const { body, ...rest } = activeTheme.fonts;
+    // Syncing a font the site already uses leaves the site's copy alone.
+    const own =
+      choice.mode === "sync" && body && body === engine.siteFont()
+        ? { heading: rest.heading, ui: rest.ui, mono: rest.mono }
+        : null;
+    if (!own) return fonts.apply(resolveFonts(choice, activeTheme));
+    fonts.apply(
+      Object.fromEntries(Object.entries(own).filter(([, family]) => family)),
+    );
+  };
   chrome.runtime.onMessage.addListener(
     (message: EngineMessage, _sender, reply: (value: unknown) => void) => {
       try {
-        if (message.type === "ts:scan") reply({ sample: engine.siteSample() });
+        if (message.type === "ts:scan")
+          reply({ sample: fonts.without(() => engine.siteSample()) });
         else if (message.type === "ts:apply") {
-          engine.apply(message.theme, message.appearance, message.label);
+          engine.overrides.set(message.rules, message.theme);
+          const apply = () =>
+            engine.apply(message.theme, message.appearance, message.label);
+          // The first apply reads the page, which must be the site's own.
+          if (fonts.showing && !engine.getStatus().applied) fonts.without(apply);
+          else apply();
+          engine.setOverrides(message.rules);
+          activeTheme = message.theme;
+          showFonts(message.fonts);
           reply(engine.getStatus());
         } else if (message.type === "ts:revert") {
           engine.revert();
+          activeTheme = null;
+          fontsOnly = false;
+          fonts.clear();
+          reply(engine.getStatus());
+        } else if (message.type === "ts:rules") {
+          engine.setOverrides(message.rules);
+          reply(engine.getStatus());
+        } else if (message.type === "ts:fonts") {
+          showFonts(message.fonts, message.asked);
           reply(engine.getStatus());
         } else if (message.type === "ts:status") reply(engine.getStatus());
       } catch (error) {

@@ -1,5 +1,10 @@
 # Third-party notices
 
+The typefaces in `public/typefaces/` (also bundled in ThemeSpace Companion) are
+unmodified Latin subsets from Fontsource, pinned in `scripts/font-sources.json`.
+Each family keeps its own license, SIL OFL 1.1, Apache 2.0, or UFL 1.0, in
+`public/typefaces/licenses/`.
+
 `components/ui/button.tsx` is adapted from the shadcn/ui new-york-v4 registry, retrieved 2026-09-06. Slot imports and the utility alias were adapted to this app.
 
 Source: https://github.com/shadcn-ui/ui/blob/main/apps/v4/registry/new-york-v4/ui/button.tsx

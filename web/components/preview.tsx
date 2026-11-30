@@ -21,6 +21,7 @@ import {
 import * as Dialog from "@radix-ui/react-dialog";
 import { Button } from "./ui/button";
 import { cssVariables, semanticVariables } from "@/lib/exporters";
+import { fontVariable } from "@/lib/preferences";
 import { resolve, type Theme, type Appearance } from "@/lib/theme";
 
 export const scenes = [
@@ -69,33 +70,22 @@ export function ThemePreview({
   }, [compact]);
   const c = resolve(theme, mode);
   const [checked, setChecked] = useState(true);
-  const fontVariables: Record<string, string> = {
-    Geist: "--font-geist-sans",
-    "Geist Mono": "--font-geist-mono",
-    Inter: "--preview-inter",
-    "IBM Plex Sans": "--preview-plex",
-    "Space Grotesk": "--preview-space",
-    "Plus Jakarta Sans": "--preview-jakarta",
-    "DM Sans": "--preview-dm-sans",
-    Rubik: "--preview-rubik",
-    "JetBrains Mono": "--preview-jetbrains",
-    "IBM Plex Mono": "--preview-plex-mono",
-    "Fira Code": "--preview-fira-code",
-    "Source Code Pro": "--preview-source-code",
-  };
   const style = {
     ...cssVariables(theme, mode),
     ...semanticVariables(theme, mode),
     "--preview-accent": c.accent,
     "--radius": `${theme.style.radius}px`,
-    ...(fontVariables[theme.fonts.sans]
+    // Themes without fonts preview in ThemeSpace's own.
+    "--ts-font-sans": `${fontVariable(theme.fonts.body ?? "Geist")}, system-ui, sans-serif`,
+    "--ts-font-mono": `${fontVariable(theme.fonts.mono ?? "Geist Mono")}, ui-monospace, monospace`,
+    ...(theme.fonts.ui
       ? {
-          "--ts-font-sans": `var(${fontVariables[theme.fonts.sans]}), system-ui, sans-serif`,
+          "--ts-font-ui": `${fontVariable(theme.fonts.ui)}, system-ui, sans-serif`,
         }
       : {}),
-    ...(fontVariables[theme.fonts.mono]
+    ...(theme.fonts.heading
       ? {
-          "--ts-font-mono": `var(${fontVariables[theme.fonts.mono]}), ui-monospace, monospace`,
+          "--ts-font-heading": `${fontVariable(theme.fonts.heading)}, system-ui, sans-serif`,
         }
       : {}),
   } as CSSProperties;

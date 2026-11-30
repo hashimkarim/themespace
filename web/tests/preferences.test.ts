@@ -114,7 +114,7 @@ test("site palettes use supported appearances and snapshot their own fonts and c
   const vars = siteVariables(prefs, "light");
   assert.equal(vars["--app-bg"], resolve(theme, "dark").background);
   assert.equal(vars["--app-primary"], resolve(theme, "dark").accent);
-  assert.match(vars["--app-mono"], /preview-jetbrains/);
+  assert.match(vars["--app-mono"], /JetBrains Mono/);
   assert.notEqual(
     siteVariables(defaultPreferences, "dark")["--app-bg"],
     siteVariables(defaultPreferences, "light")["--app-bg"],
@@ -146,7 +146,7 @@ test("Draft site mode follows edits, survives reload, and leaves fixed snapshots
     draftTheme: draftSnapshot(draft),
   });
   draft.modes.dark!.accent = "#12abcf";
-  draft.fonts.sans = "IBM Plex Sans";
+  draft.fonts.body = "IBM Plex Sans";
   draft.style.radius = 17;
   draft.name = "";
   draft.author = "";
@@ -156,7 +156,7 @@ test("Draft site mode follows edits, survives reload, and leaves fixed snapshots
   const vars = siteVariables(reloaded, "dark");
   assert.equal(vars["--app-primary"], "#12abcf");
   assert.equal(vars["--app-radius"], "17px");
-  assert.match(vars["--app-sans"], /preview-plex/);
+  assert.match(vars["--app-sans"], /IBM Plex Sans/);
   assert.equal(
     reloaded.customTheme!.modes.dark!.accent,
     fixed.modes.dark!.accent,

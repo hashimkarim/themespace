@@ -14,7 +14,8 @@
     "build:dev": "node scripts/build.mjs --dev",
     "pack:web": "node scripts/build.mjs --pack ../web/public/downloads",
     "pack:store": "node scripts/build.mjs --pack dist/store --source dist/store/themespace-companion-source.zip",
-    "store:assets": "npm run build:dev && node scripts/capture-store-assets.mjs && npm run pack:store"
+    "store:assets": "npm run build:dev && node scripts/capture-store-assets.mjs && npm run pack:store",
+    "e2e:sync": "npm run build:dev && node tests/e2e-sync.mjs"
   },
   "devDependencies": {
     "@types/chrome": "0.0.287",

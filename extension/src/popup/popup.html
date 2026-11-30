@@ -8,137 +8,110 @@
   </head>
   <body>
     <header class="top">
-      <div class="brand">
-        <img src="icons/icon-32.png" alt="" width="20" height="20" />
-        <strong>ThemeSpace</strong>
-      </div>
-      <a id="account" class="account" target="_blank" rel="noreferrer"
-        >Sign in</a
+      <img src="icons/icon-32.png" alt="" width="20" height="20" />
+      <strong>ThemeSpace</strong>
+      <a id="account" class="account" target="_blank" rel="noreferrer">Sign in</a>
+      <button
+        type="button"
+        class="icon-button"
+        id="menu-button"
+        aria-label="More"
+        aria-haspopup="true"
+        aria-expanded="false"
+        aria-controls="menu"
       >
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="13" cy="8" r="1.3" /></svg>
+      </button>
+      <div class="menu" id="menu" hidden>
+        <a id="open-studio" target="_blank" rel="noreferrer">Open Studio</a>
+        <button type="button" id="backup-export">Back up themes and sites</button>
+        <button type="button" id="backup-import">Restore a backup</button>
+        <button type="button" id="server-change">Change server</button>
+        <p id="server-label"></p>
+        <input type="file" id="backup-input" accept="application/json,.json" hidden />
+      </div>
     </header>
 
-    <section class="sync-banner card" id="sync-grant" hidden>
-      <p>Allow access to ThemeSpace so your account and live Studio draft sync automatically.</p>
-      <button type="button" class="secondary" id="grant-sync">
-        Enable ThemeSpace sync
-      </button>
+    <section class="sync-banner" id="sync-grant" hidden>
+      <p>Allow access to ThemeSpace to sync your account and Studio draft.</p>
+      <button type="button" class="secondary" id="grant-sync">Enable</button>
     </section>
 
-    <section class="site card" id="site">
-      <div class="site-head">
-        <span class="host" id="host">This page</span>
-        <span class="state" id="state">Original colors</span>
-      </div>
-      <div class="controls" id="controls">
-        <div
-          class="segmented"
-          role="group"
-          aria-label="Appearance"
-          id="appearance"
-        >
-          <button type="button" data-appearance="auto" aria-pressed="true">
-            Auto
-          </button>
-          <button type="button" data-appearance="light" aria-pressed="false">
-            Light
-          </button>
-          <button type="button" data-appearance="dark" aria-pressed="false">
-            Dark
-          </button>
+    <section class="now" id="site">
+      <div class="now-head">
+        <div class="swatches" id="now-swatches" hidden></div>
+        <div class="now-text">
+          <span class="state" id="state">Original colors</span>
+          <span class="host" id="host">This page</span>
         </div>
-        <button
-          type="button"
-          class="ghost"
-          id="peek"
-          title="Press and hold to compare original colors"
-        >
-          Peek
-        </button>
-        <button type="button" class="ghost" id="revert">Original</button>
+        <input
+          type="checkbox"
+          role="switch"
+          class="switch"
+          id="power"
+          aria-label="Theme this page"
+        />
       </div>
-      <label class="pin" id="pin-row">
-        <input type="checkbox" id="pin" />
-        <span>
-          Always use this theme here
-          <small id="pin-detail">Pick a theme below first.</small>
-        </span>
-      </label>
       <p class="unsupported" id="unsupported" hidden>
         Browser pages can't be themed. Open a website to use ThemeSpace here.
       </p>
-    </section>
-
-    <section class="pickup card" id="pickup">
-      <button type="button" class="primary" id="scan">
-        Pick up this site's theme
-      </button>
-      <div class="picked" id="picked-result" hidden>
-        <div class="swatches large" id="picked-swatches"></div>
-        <div class="picked-name">
-          <input
-            type="text"
-            id="picked-name"
-            class="picked-input"
-            maxlength="80"
-            aria-label="Picked theme name"
-          />
-          <span id="picked-detail"></span>
+      <div class="controls" id="controls">
+        <div class="segmented" role="group" aria-label="Appearance" id="appearance">
+          <button type="button" data-appearance="auto" aria-pressed="true">Auto</button>
+          <button type="button" data-appearance="light" aria-pressed="false">Light</button>
+          <button type="button" data-appearance="dark" aria-pressed="false">Dark</button>
         </div>
-        <div class="row">
-          <button type="button" class="secondary" id="save-picked">Save</button>
+        <button type="button" class="secondary" id="peek" title="Press and hold to see the original">
+          Peek
+        </button>
+      </div>
+      <label class="pin" id="pin-row">
+        <input type="checkbox" id="pin" />
+        <span id="pin-detail">Pick a theme to use it here every time.</span>
+      </label>
+      <div class="actions" id="pickup">
+        <button type="button" class="primary" id="customize">Customize</button>
+        <button type="button" class="secondary" id="scan" title="Make a theme from this site's own colors">
+          Pick up theme
+        </button>
+      </div>
+      <div class="picked" id="picked-result" hidden>
+        <div class="picked-top">
+          <div class="swatches" id="picked-swatches"></div>
+          <input type="text" id="picked-name" maxlength="80" aria-label="Picked theme name" />
+          <button type="button" class="icon-button" id="picked-close" aria-label="Discard">×</button>
+        </div>
+        <div class="actions">
+          <button type="button" class="primary" id="save-picked">Save</button>
           <button type="button" class="secondary" id="copy-css">Copy CSS</button>
-          <button type="button" class="secondary" id="publish-picked">
-            Open in ThemeSpace
-          </button>
+          <button type="button" class="secondary" id="publish-picked" aria-label="Open in ThemeSpace">Open</button>
         </div>
       </div>
     </section>
 
-    <nav class="tabs" role="tablist" aria-label="Themes">
-      <button type="button" role="tab" data-tab="studio" aria-selected="true">
-        Studio
-      </button>
-      <button type="button" role="tab" data-tab="picked" aria-selected="false">
-        Picked up
-      </button>
-      <button
-        type="button"
-        role="tab"
-        data-tab="community"
-        aria-selected="false"
-      >
-        Community
-      </button>
-      <button type="button" role="tab" data-tab="sites" aria-selected="false">
-        Sites
-      </button>
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button type="button" role="tab" data-section="themes" aria-selected="true">Themes</button>
+      <button type="button" role="tab" data-section="fonts" aria-selected="false">Fonts</button>
+      <button type="button" role="tab" data-section="sites" aria-selected="false">Sites</button>
     </nav>
-    <div class="search-wrap">
-      <input
-        type="search"
-        id="search"
-        class="search"
-        placeholder="Filter themes or sites…"
-        aria-label="Filter themes or pinned sites"
-      />
-    </div>
-    <ul class="list" id="list" role="tabpanel"></ul>
 
-    <footer class="foot">
-      <span id="server-label"></span>
-      <span class="foot-actions">
-        <button type="button" class="link" id="backup-export" title="Export saved themes and pinned sites">
-          Backup
-        </button>
-        <button type="button" class="link" id="backup-import" title="Import a Companion backup JSON">
-          Restore
-        </button>
-        <input type="file" id="backup-input" accept="application/json,.json" hidden />
-        <a id="open-studio" class="link" target="_blank" rel="noreferrer"
-          >Studio ↗</a
-        >
-        <button type="button" class="link" id="server-change">Change</button>
-      </span>
+    <div class="body">
+      <div class="filters" id="filters">
+        <input type="search" id="search" placeholder="Search" aria-label="Search themes or sites" />
+        <div class="chips" id="sources" role="group" aria-label="Show">
+          <button type="button" data-tab="all" aria-pressed="true">All</button>
+          <button type="button" data-tab="picked" aria-pressed="false">Yours</button>
+          <button type="button" data-tab="community" aria-pressed="false">Community</button>
+        </div>
+      </div>
+      <ul class="list" id="list" role="tabpanel"></ul>
+      <section class="fonts" id="fonts" role="tabpanel" aria-label="Font overwrites" hidden></section>
+    </div>
+
+    <footer class="foot" id="sync" aria-label="Sync">
+      <span id="sync-state" role="status"></span>
+      <label><input type="checkbox" id="auto-sync" /> Auto</label>
+      <button type="button" class="link" id="sync-now">Sync now</button>
     </footer>
     <p class="toast" id="toast" role="status" hidden></p>
     <script src="popup.js"></script>

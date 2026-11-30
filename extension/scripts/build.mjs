@@ -103,6 +103,7 @@ const options = {
   entryPoints: {
     background: join(root, "src/background.ts"),
     engine: join(root, "src/content/engine.ts"),
+    panel: join(root, "src/content/panel.ts"),
     bridge: join(root, "src/bridge.ts"),
     popup: join(root, "src/popup/popup.ts"),
   },
@@ -125,6 +126,11 @@ async function stampDevBuild(outdir) {
 
 async function copyStatic(outdir) {
   await cp(join(root, "static"), outdir, { recursive: true });
+  // Typefaces ship with the extension, each with its license, so showing one
+  // never contacts a font host.
+  await cp(join(root, "../web/public/typefaces"), join(outdir, "fonts"), {
+    recursive: true,
+  });
   await cp(join(root, "src/popup/popup.html"), join(outdir, "popup.html"));
   await cp(join(root, "src/popup/popup.css"), join(outdir, "popup.css"));
 }
@@ -237,6 +243,7 @@ async function writeSourceZip(destFile) {
   await addDir("extension/src");
   await addDir("extension/static");
   await addDir("web/lib");
+  await addDir("web/public/typefaces");
   entries.push({
     name: "BUILD.md",
     raw: Buffer.from(

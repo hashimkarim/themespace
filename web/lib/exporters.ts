@@ -50,15 +50,31 @@ export function cssVariables(theme: Theme, mode: Appearance) {
     ...Object.fromEntries(
       Object.entries(c).map(([key, value]) => [`--ts-${kebab(key)}`, value]),
     ),
-    "--ts-font-sans":
-      theme.fonts.sans === "system-ui"
-        ? "system-ui, sans-serif"
-        : `"${theme.fonts.sans}", system-ui, sans-serif`,
-    "--ts-font-mono":
-      theme.fonts.mono === "ui-monospace"
-        ? "ui-monospace, monospace"
-        : `"${theme.fonts.mono}", ui-monospace, monospace`,
-    "--ts-font-size": `${theme.fonts.size}px`,
+    ...(theme.fonts.body
+      ? {
+          "--ts-font-sans":
+            ["system-ui", "ui-serif"].includes(theme.fonts.body)
+              ? `${theme.fonts.body}, ${theme.fonts.body === "ui-serif" ? "serif" : "sans-serif"}`
+              : `"${theme.fonts.body}", system-ui, sans-serif`,
+        }
+      : {}),
+    ...(theme.fonts.mono
+      ? {
+          "--ts-font-mono":
+            theme.fonts.mono === "ui-monospace"
+              ? "ui-monospace, monospace"
+              : `"${theme.fonts.mono}", ui-monospace, monospace`,
+        }
+      : {}),
+    ...(theme.fonts.heading
+      ? {
+          "--ts-font-heading": `"${theme.fonts.heading}", system-ui, sans-serif`,
+        }
+      : {}),
+    ...(theme.fonts.ui
+      ? { "--ts-font-ui": `"${theme.fonts.ui}", system-ui, sans-serif` }
+      : {}),
+    "--ts-font-size": `${theme.style.size}px`,
     "--ts-radius": `${theme.style.radius}px`,
     "--ts-spacing": `${theme.style.spacing}px`,
     "--ts-shadow": `0 6px 24px rgb(0 0 0 / ${theme.style.shadow})`,
@@ -132,7 +148,7 @@ function tailwindMappings(theme: Theme) {
   const colors = Object.keys(semanticVariables(theme, theme.defaultAppearance))
     .map((k) => `  --color-${k.slice(2)}: var(${k});`)
     .join("\n");
-  return `@theme inline {\n${colors}\n  --font-sans: var(--ts-font-sans);\n  --font-mono: var(--ts-font-mono);\n  --radius-sm: calc(var(--ts-radius) * 0.6);\n  --radius-md: calc(var(--ts-radius) * 0.8);\n  --radius-lg: var(--ts-radius);\n  --radius-xl: calc(var(--ts-radius) * 1.4);\n  --spacing: var(--ts-spacing);\n  --text-base: var(--ts-font-size);\n  --shadow-theme: var(--ts-shadow);\n  --default-transition-duration: var(--ts-motion);\n}\n`;
+  return `@theme inline {\n${colors}\n${theme.fonts.body ? "  --font-sans: var(--ts-font-sans);\n" : ""}${theme.fonts.mono ? "  --font-mono: var(--ts-font-mono);\n" : ""}  --radius-sm: calc(var(--ts-radius) * 0.6);\n  --radius-md: calc(var(--ts-radius) * 0.8);\n  --radius-lg: var(--ts-radius);\n  --radius-xl: calc(var(--ts-radius) * 1.4);\n  --spacing: var(--ts-spacing);\n  --text-base: var(--ts-font-size);\n  --shadow-theme: var(--ts-shadow);\n  --default-transition-duration: var(--ts-motion);\n}\n`;
 }
 function frameworkCSS(theme: Theme, shadcn: boolean) {
   const blocks = appearanceList(theme)
@@ -163,13 +179,13 @@ function scss(theme: Theme) {
             .join("\n")}\n);\n`,
       )
       .join("\n") +
-    `\n$font-sans: ${JSON.stringify(theme.fonts.sans)};\n$font-mono: ${JSON.stringify(theme.fonts.mono)};\n$font-size: ${theme.fonts.size}px;\n$radius: ${theme.style.radius}px;\n$spacing: ${theme.style.spacing}px;\n$shadow: 0 6px 24px rgb(0 0 0 / ${theme.style.shadow});\n$motion: ${theme.style.motion}ms;\n$appearances: (${appearanceList(
+    `\n$font-sans: ${theme.fonts.body ? JSON.stringify(theme.fonts.body) : "null"};\n$font-mono: ${theme.fonts.mono ? JSON.stringify(theme.fonts.mono) : "null"};\n$font-size: ${theme.style.size}px;\n$radius: ${theme.style.radius}px;\n$spacing: ${theme.style.spacing}px;\n$shadow: 0 6px 24px rgb(0 0 0 / ${theme.style.shadow});\n$motion: ${theme.style.motion}ms;\n$appearances: (${appearanceList(
       theme,
     )
       .map((mode) => `"${mode}": $colors-${mode}`)
       .join(
         ", ",
-      )});\n\n@mixin emit($appearance: "${theme.defaultAppearance}") {\n  @if not map.has-key($appearances, $appearance) { @error "Appearance not exported: #{$appearance}"; }\n  @each $role, $value in map.get($appearances, $appearance) {\n    --ts-#{$role}: #{$value};\n  }\n  --ts-font-sans: #{$font-sans}, system-ui, sans-serif;\n  --ts-font-mono: #{$font-mono}, ui-monospace, monospace;\n  --ts-font-size: #{$font-size};\n  --ts-radius: #{$radius};\n  --ts-spacing: #{$spacing};\n  --ts-shadow: #{$shadow};\n  --ts-motion: #{$motion};\n}\n`
+      )});\n\n@mixin emit($appearance: "${theme.defaultAppearance}") {\n  @if not map.has-key($appearances, $appearance) { @error "Appearance not exported: #{$appearance}"; }\n  @each $role, $value in map.get($appearances, $appearance) {\n    --ts-#{$role}: #{$value};\n  }\n  @if $font-sans { --ts-font-sans: #{$font-sans}, system-ui, sans-serif; }\n  @if $font-mono { --ts-font-mono: #{$font-mono}, ui-monospace, monospace; }\n  --ts-font-size: #{$font-size};\n  --ts-radius: #{$radius};\n  --ts-spacing: #{$spacing};\n  --ts-shadow: #{$shadow};\n  --ts-motion: #{$motion};\n}\n`
   );
 }
 function tokenJSON(theme: Theme, mode: Appearance) {
@@ -198,10 +214,24 @@ function tokenJSON(theme: Theme, mode: Appearance) {
     },
     fontSize: {
       $type: "dimension",
-      $value: { value: theme.fonts.size, unit: "px" },
+      $value: { value: theme.style.size, unit: "px" },
     },
-    fontSans: { $type: "fontFamily", $value: [theme.fonts.sans, "sans-serif"] },
-    fontMono: { $type: "fontFamily", $value: [theme.fonts.mono, "monospace"] },
+    ...(theme.fonts.body
+      ? {
+          fontSans: {
+            $type: "fontFamily",
+            $value: [theme.fonts.body, "sans-serif"],
+          },
+        }
+      : {}),
+    ...(theme.fonts.mono
+      ? {
+          fontMono: {
+            $type: "fontFamily",
+            $value: [theme.fonts.mono, "monospace"],
+          },
+        }
+      : {}),
     motion: {
       $type: "duration",
       $value: { value: theme.style.motion, unit: "ms" },
@@ -600,9 +630,15 @@ export function generateTarget(source: Theme, targetId: string): ThemeFile[] {
               "--code-keyword": c.syntaxKeyword,
               "--code-string": c.syntaxString,
               "--code-function": c.syntaxFunction,
-              "--font-text-theme": `"${theme.fonts.sans}"`,
-              "--font-interface-theme": `"${theme.fonts.sans}"`,
-              "--font-monospace-theme": `"${theme.fonts.mono}"`,
+              ...(theme.fonts.body
+                ? {
+                    "--font-text-theme": `"${theme.fonts.body}"`,
+                    "--font-interface-theme": `"${theme.fonts.body}"`,
+                  }
+                : {}),
+              ...(theme.fonts.mono
+                ? { "--font-monospace-theme": `"${theme.fonts.mono}"` }
+                : {}),
               "--radius-s": `${theme.style.radius * 0.6}px`,
               "--radius-m": `${theme.style.radius}px`,
               "--radius-l": `${theme.style.radius * 1.4}px`,
@@ -748,8 +784,7 @@ export function generateTarget(source: Theme, targetId: string): ThemeFile[] {
       "night-owl",
     ]);
     const fileBase = reserved.has(slug) ? `themespace-${slug}` : slug;
-    const rgba = (hex: string, alpha = "ff") =>
-      `${hex.toLowerCase()}${alpha}`;
+    const rgba = (hex: string, alpha = "ff") => `${hex.toLowerCase()}${alpha}`;
     const entryFor = (mode: Appearance) => {
       const c = resolve(theme, mode);
       const syn = syntax(c);
@@ -990,7 +1025,7 @@ export function generateTarget(source: Theme, targetId: string): ThemeFile[] {
       "style.css",
       comment(theme) +
         `@import "./colors-${theme.defaultAppearance}.css";\n\n` +
-        `* {\n  font-family: "${theme.fonts.sans}", sans-serif;\n  font-size: ${theme.fonts.size}px;\n}\n\n` +
+        `* {\n${theme.fonts.body ? `  font-family: "${theme.fonts.body}", sans-serif;\n` : ""}  font-size: ${theme.style.size}px;\n}\n\n` +
         `window#waybar {\n  background: @surface;\n  color: @foreground;\n  border-bottom: 1px solid @border;\n}\n\n` +
         `#workspaces button {\n  padding: 0 ${theme.style.spacing * 2}px;\n  border-radius: ${Math.min(12, theme.style.radius)}px;\n  color: @muted;\n}\n\n` +
         `#workspaces button.active {\n  background: @accent-fill;\n  color: @accent-foreground;\n}\n\n` +
@@ -1292,9 +1327,18 @@ export function generateTarget(source: Theme, targetId: string): ThemeFile[] {
               "ui.linenr.selected": { fg: c.foreground },
               "ui.statusline": { fg: c.foreground, bg: c.surface },
               "ui.statusline.inactive": { fg: c.muted, bg: c.surface },
-              "ui.statusline.normal": { fg: c.accentForeground, bg: c.accentFill },
-              "ui.statusline.insert": { fg: contrastForeground(c.success), bg: c.success },
-              "ui.statusline.select": { fg: c.selectionForeground, bg: c.selection },
+              "ui.statusline.normal": {
+                fg: c.accentForeground,
+                bg: c.accentFill,
+              },
+              "ui.statusline.insert": {
+                fg: contrastForeground(c.success),
+                bg: c.success,
+              },
+              "ui.statusline.select": {
+                fg: c.selectionForeground,
+                bg: c.selection,
+              },
               "ui.popup": { fg: c.foreground, bg: c.elevated },
               "ui.menu": { fg: c.foreground, bg: c.elevated },
               "ui.menu.selected": {
@@ -1535,12 +1579,9 @@ export function generateTarget(source: Theme, targetId: string): ThemeFile[] {
           );
           break;
         case "slack": {
-          const modern4 = [
-            c.surface,
-            c.accentFill,
-            c.success,
-            c.error,
-          ].join(",");
+          const modern4 = [c.surface, c.accentFill, c.success, c.error].join(
+            ",",
+          );
           const legacy8 = [
             c.surface,
             c.elevated,
@@ -1666,7 +1707,9 @@ export function generateTarget(source: Theme, targetId: string): ThemeFile[] {
               `  radius: ${theme.style.radius}px;\n` +
               `  background-color: transparent;\n` +
               `  text-color: @fg;\n` +
-              `  font: "${theme.fonts.sans} ${theme.fonts.size}";\n` +
+              (theme.fonts.body
+                ? `  font: "${theme.fonts.body} ${theme.style.size}";\n`
+                : "") +
               `}\n\n` +
               `window {\n  background-color: @bg;\n  border: 1px solid;\n  border-color: @border-col;\n  border-radius: @radius;\n  padding: 16px;\n}\n\n` +
               `mainbox {\n  spacing: 10px;\n}\n\n` +
@@ -1836,20 +1879,132 @@ export function generateTarget(source: Theme, targetId: string): ThemeFile[] {
               `themes {\n` +
               `    ${file} {\n` +
               [
-                block("text_unselected", c.foreground, c.background, c.warning, c.info, c.success, c.chart5),
-                block("text_selected", c.selectionForeground, c.selection, c.warning, c.info, c.success, c.chart5),
-                block("ribbon_unselected", c.foreground, c.surface, c.error, c.foreground, c.accent, c.chart5),
-                block("ribbon_selected", c.accentForeground, c.accentFill, c.error, c.warning, c.chart5, c.info),
-                block("table_title", c.accent, c.background, c.warning, c.info, c.success, c.chart5),
-                block("table_cell_selected", c.selectionForeground, c.selection, c.warning, c.info, c.success, c.chart5),
-                block("table_cell_unselected", c.foreground, c.background, c.warning, c.info, c.success, c.chart5),
-                block("list_selected", c.selectionForeground, c.selection, c.warning, c.info, c.success, c.chart5),
-                block("list_unselected", c.foreground, c.background, c.warning, c.info, c.success, c.chart5),
-                block("frame_selected", c.accent, c.background, c.warning, c.info, c.success, c.chart5),
-                block("frame_unselected", c.border, c.background, c.muted, c.muted, c.muted, c.muted),
-                block("frame_highlight", c.warning, c.background, c.warning, c.warning, c.warning, c.warning),
-                block("exit_code_success", c.success, c.background, c.info, c.surface, c.chart5, c.accent),
-                block("exit_code_error", c.error, c.background, c.warning, c.surface, c.chart5, c.accent),
+                block(
+                  "text_unselected",
+                  c.foreground,
+                  c.background,
+                  c.warning,
+                  c.info,
+                  c.success,
+                  c.chart5,
+                ),
+                block(
+                  "text_selected",
+                  c.selectionForeground,
+                  c.selection,
+                  c.warning,
+                  c.info,
+                  c.success,
+                  c.chart5,
+                ),
+                block(
+                  "ribbon_unselected",
+                  c.foreground,
+                  c.surface,
+                  c.error,
+                  c.foreground,
+                  c.accent,
+                  c.chart5,
+                ),
+                block(
+                  "ribbon_selected",
+                  c.accentForeground,
+                  c.accentFill,
+                  c.error,
+                  c.warning,
+                  c.chart5,
+                  c.info,
+                ),
+                block(
+                  "table_title",
+                  c.accent,
+                  c.background,
+                  c.warning,
+                  c.info,
+                  c.success,
+                  c.chart5,
+                ),
+                block(
+                  "table_cell_selected",
+                  c.selectionForeground,
+                  c.selection,
+                  c.warning,
+                  c.info,
+                  c.success,
+                  c.chart5,
+                ),
+                block(
+                  "table_cell_unselected",
+                  c.foreground,
+                  c.background,
+                  c.warning,
+                  c.info,
+                  c.success,
+                  c.chart5,
+                ),
+                block(
+                  "list_selected",
+                  c.selectionForeground,
+                  c.selection,
+                  c.warning,
+                  c.info,
+                  c.success,
+                  c.chart5,
+                ),
+                block(
+                  "list_unselected",
+                  c.foreground,
+                  c.background,
+                  c.warning,
+                  c.info,
+                  c.success,
+                  c.chart5,
+                ),
+                block(
+                  "frame_selected",
+                  c.accent,
+                  c.background,
+                  c.warning,
+                  c.info,
+                  c.success,
+                  c.chart5,
+                ),
+                block(
+                  "frame_unselected",
+                  c.border,
+                  c.background,
+                  c.muted,
+                  c.muted,
+                  c.muted,
+                  c.muted,
+                ),
+                block(
+                  "frame_highlight",
+                  c.warning,
+                  c.background,
+                  c.warning,
+                  c.warning,
+                  c.warning,
+                  c.warning,
+                ),
+                block(
+                  "exit_code_success",
+                  c.success,
+                  c.background,
+                  c.info,
+                  c.surface,
+                  c.chart5,
+                  c.accent,
+                ),
+                block(
+                  "exit_code_error",
+                  c.error,
+                  c.background,
+                  c.warning,
+                  c.surface,
+                  c.chart5,
+                  c.accent,
+                ),
               ].join("\n") +
               `\n        multiplayer_user_colors {\n` +
               `            player_1 ${rgbSp(c.chart1)}\n` +
@@ -2021,7 +2176,7 @@ export function designSystemFiles(theme: Theme): ThemeFile[] {
     .map(([key, color]) => `- ${key}: ${color}`)
     .join(
       "\n",
-    )}\n\n## Typography\n\nUI: ${theme.fonts.sans}. Code: ${theme.fonts.mono}. Base size: ${theme.fonts.size}px. Keep native application fonts unless explicitly installing typography settings.\n\n## Spacing\n\nBase unit: ${theme.style.spacing}px. Use multiples for consistent rhythm.\n\n## Shape and elevation\n\nBase radius: ${theme.style.radius}px. Shadow opacity: ${theme.style.shadow}.\n\n## Components\n\nUse paired foregrounds on primary and selected surfaces. The interactive component gallery is components.html; canonical CSS is tokens.css. It contains the complete Comfy foundation/card families and editor/terminal surfaces, plus forms, tables, charts, navigation, overlays, marketing layouts, and motion states. All example interactions are local demonstrations; they do not connect to application services.\n\n## Interaction\n\nFocus follows the accent. Base transition: ${theme.style.motion}ms. Respect reduced-motion preferences.\n\n## Appearances\n\nExported appearances: ${appearanceList(theme).join(", ")}. Default: ${theme.defaultAppearance}.\n\n## Guidance\n\nPreserve semantic meanings, check foreground/background contrast, and use the per-target installation guide. Native apps retain their own layout and unsupported typography.\n\n## Provenance\n\n${theme.parent ? `Remixed from ${theme.parent.name} by ${theme.parent.author}.` : theme.id === "comfy" ? "Dark palette references https://github.com/Hashim-K/comfy-themes; the light companion is a ThemeSpace interpretation." : "Created in ThemeSpace."}\n`;
+    )}\n\n## Typography\n\nUI: ${theme.fonts.body ?? "the app's own font"}. Code: ${theme.fonts.mono ?? "the app's own code font"}. Base size: ${theme.style.size}px. Keep native application fonts unless explicitly installing typography settings.\n\n## Spacing\n\nBase unit: ${theme.style.spacing}px. Use multiples for consistent rhythm.\n\n## Shape and elevation\n\nBase radius: ${theme.style.radius}px. Shadow opacity: ${theme.style.shadow}.\n\n## Components\n\nUse paired foregrounds on primary and selected surfaces. The interactive component gallery is components.html; canonical CSS is tokens.css. It contains the complete Comfy foundation/card families and editor/terminal surfaces, plus forms, tables, charts, navigation, overlays, marketing layouts, and motion states. All example interactions are local demonstrations; they do not connect to application services.\n\n## Interaction\n\nFocus follows the accent. Base transition: ${theme.style.motion}ms. Respect reduced-motion preferences.\n\n## Appearances\n\nExported appearances: ${appearanceList(theme).join(", ")}. Default: ${theme.defaultAppearance}.\n\n## Guidance\n\nPreserve semantic meanings, check foreground/background contrast, and use the per-target installation guide. Native apps retain their own layout and unsupported typography.\n\n## Provenance\n\n${theme.parent ? `Remixed from ${theme.parent.name} by ${theme.parent.author}.` : theme.id === "comfy" ? "Dark palette references https://github.com/Hashim-K/comfy-themes; the light companion is a ThemeSpace interpretation." : "Created in ThemeSpace."}\n`;
   return [
     { path: "DESIGN.md", content: design },
     { path: "tokens.css", content: cssOutput(theme) },

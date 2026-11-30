@@ -73,6 +73,15 @@ export default function PrivacyPage() {
                 sync your Studio draft while you edit, and hand off themes you
                 choose to open in Studio.
               </li>
+              <li>
+                <strong>Preset sync is your choice:</strong> Themes and font
+                packs you customize stay in your browser until you press Sync
+                now or turn on Auto sync. Only those presets are sent to your
+                ThemeSpace account, and only you can see them until you publish.
+                Scans you haven&apos;t edited and pinned sites are never sent. A
+                theme you made from a scan keeps that site&apos;s name unless
+                you rename it.
+              </li>
             </ul>
           </section>
 

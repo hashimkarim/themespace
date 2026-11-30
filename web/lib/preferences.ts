@@ -6,6 +6,13 @@ import {
   type Theme,
 } from "./theme";
 
+import {
+  defaultFontChoice,
+  parseFontChoice,
+  resolveFonts,
+  type FontChoice,
+} from "./fonts";
+
 export const SETTINGS_KEY = "themespace:settings:v1";
 export const GUEST_DRAFT_KEY = "themespace:guest-draft";
 export type Preferences = {
@@ -14,6 +21,8 @@ export type Preferences = {
   themeId: string;
   customTheme?: Theme;
   draftTheme?: Theme;
+  /** Tracked apart from the theme: changing one never changes the other. */
+  fonts: FontChoice;
   density: "comfortable" | "compact";
   motion: "system" | "reduced";
   rememberDraft: boolean;
@@ -23,6 +32,7 @@ export const defaultPreferences: Preferences = {
   version: 1,
   appearance: "system",
   themeId: "default",
+  fonts: defaultFontChoice,
   density: "comfortable",
   motion: "system",
   rememberDraft: true,
@@ -56,6 +66,7 @@ export function parsePreferences(raw: unknown): Preferences {
             : "default",
     ...(customTheme ? { customTheme } : {}),
     ...(draftTheme ? { draftTheme } : {}),
+    fonts: parseFontChoice(p.fonts),
     density: p.density === "compact" ? "compact" : "comfortable",
     motion: p.motion === "reduced" ? "reduced" : "system",
     rememberDraft: p.rememberDraft !== false,
@@ -73,23 +84,15 @@ export function readPreferences(
     return { ...defaultPreferences };
   }
 }
+/** A family as CSS. Faces are declared in app/typefaces.css and load on first use. */
 export const fontVariable = (name: string) =>
-  (
-    ({
-      Geist: "var(--font-geist-sans)",
-      "Geist Mono": "var(--font-geist-mono)",
-      Inter: "var(--preview-inter)",
-      "IBM Plex Sans": "var(--preview-plex)",
-      "Space Grotesk": "var(--preview-space)",
-      "Plus Jakarta Sans": "var(--preview-jakarta)",
-      "DM Sans": "var(--preview-dm-sans)",
-      Rubik: "var(--preview-rubik)",
-      "JetBrains Mono": "var(--preview-jetbrains)",
-      "IBM Plex Mono": "var(--preview-plex-mono)",
-      "Fira Code": "var(--preview-fira-code)",
-      "Source Code Pro": "var(--preview-source-code)",
-    }) as Record<string, string>
-  )[name] || name;
+  name === "Geist"
+    ? "var(--font-geist-sans)"
+    : name === "Geist Mono"
+      ? "var(--font-geist-mono)"
+      : /^(system-ui|ui-)/.test(name)
+        ? name
+        : `"${name}"`;
 export function draftSnapshot(theme: Theme): Theme {
   return parseTheme({
     ...theme,
@@ -142,6 +145,9 @@ export function siteVariables(
           primaryFg: "#ffffff",
           input: "#fdfcfe",
         };
+  const fonts = resolveFonts(settings.fonts, theme);
+  const sans = (name?: string) =>
+    `${fontVariable(name ?? "Geist")},system-ui,sans-serif`;
   const c = theme ? resolve(theme, appearance) : undefined;
   return {
     "--app-bg": c?.background || defaults.bg,
@@ -165,13 +171,15 @@ export function siteVariables(
     "--app-contrast": c?.accentFill || defaults.primary,
     "--app-contrast-fg": c?.accentForeground || defaults.primaryFg,
     "--app-radius": `${theme?.style.radius ?? 9}px`,
-    "--app-type-scale": String((theme?.fonts.size ?? 14) / 14),
+    "--app-type-scale": String((theme?.style.size ?? 14) / 14),
     "--app-space-scale": String((theme?.style.spacing ?? 4) / 4),
     "--app-shadow": theme
       ? `0 6px 24px rgb(0 0 0 / ${theme.style.shadow})`
       : "none",
-    "--app-sans": `${fontVariable(theme?.fonts.sans || "Geist")},system-ui,sans-serif`,
-    "--app-mono": `${fontVariable(theme?.fonts.mono || "Geist Mono")},ui-monospace,monospace`,
+    "--app-sans": sans(fonts.body),
+    "--app-heading": sans(fonts.heading ?? fonts.body),
+    "--app-ui": sans(fonts.ui ?? fonts.body),
+    "--app-mono": `${fontVariable(fonts.mono ?? "Geist Mono")},ui-monospace,monospace`,
     "--app-motion":
       settings.motion === "reduced" ? "0ms" : `${theme?.style.motion ?? 150}ms`,
   };

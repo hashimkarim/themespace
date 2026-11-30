@@ -18,6 +18,10 @@ export async function database() {
       "CREATE TABLE IF NOT EXISTS published_themes (id TEXT PRIMARY KEY NOT NULL, owner_id TEXT NOT NULL, source_id TEXT NOT NULL, body TEXT NOT NULL, version INTEGER NOT NULL, published_at TEXT NOT NULL)",
       "CREATE INDEX IF NOT EXISTS idx_themes_published_at ON published_themes(published_at)",
       "CREATE UNIQUE INDEX IF NOT EXISTS idx_themes_owner_source_version ON published_themes(owner_id, source_id, version)",
+      "CREATE TABLE IF NOT EXISTS library_items (owner_id TEXT NOT NULL, kind TEXT NOT NULL, item_id TEXT NOT NULL, body TEXT NOT NULL, revision INTEGER NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (owner_id, kind, item_id))",
+      "CREATE TABLE IF NOT EXISTS published_fonts (id TEXT PRIMARY KEY NOT NULL, owner_id TEXT NOT NULL, source_id TEXT NOT NULL, body TEXT NOT NULL, version INTEGER NOT NULL, published_at TEXT NOT NULL)",
+      "CREATE INDEX IF NOT EXISTS idx_fonts_published_at ON published_fonts(published_at)",
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_fonts_owner_source_version ON published_fonts(owner_id, source_id, version)",
     ])
     .catch((error) => {
       initialization = undefined;
@@ -50,7 +54,30 @@ export async function requireOwner(request?: Request) {
     );
   return { ...user, userId: user.id };
 }
-export async function readTheme(request: Request) {
+/**
+ * The library also accepts ThemeSpace Companion, whose requests carry the
+ * browser's extension origin. A web page can't send that origin, and the
+ * custom header can't be added across sites without a preflight this server
+ * never answers. The signed-in account must be named, so a device never writes
+ * one person's presets into another's account. Drafts and publishing stay
+ * same-origin only.
+ */
+export async function requireLibraryOwner(request: Request) {
+  const origin = request.headers.get("origin");
+  const extension = /^(chrome|moz)-extension:\/\/[a-z0-9-]+$/i.test(origin ?? "");
+  if (!extension) return requireOwner(request);
+  if (
+    request.headers.get("x-themespace-companion") !== "1" ||
+    !request.headers.get("x-themespace-owner")
+  )
+    throw new ApiError("This request must come from ThemeSpace.", 403);
+  const user = await getAccountUser();
+  if (!user) throw new ApiError("Sign in to sync your presets.", 401);
+  if (request.headers.get("x-themespace-owner") !== user.id)
+    throw new ApiError("Your account changed. Sync again.", 409);
+  return { ...user, userId: user.id };
+}
+export async function readJson(request: Request): Promise<unknown> {
   const reader = request.body?.getReader();
   if (!reader) throw new ApiError("Choose a theme to save.", 400);
   const chunks: Uint8Array[] = [];
@@ -72,20 +99,34 @@ export async function readTheme(request: Request) {
     offset += chunk.length;
   }
   try {
-    const theme = parseTheme(JSON.parse(new TextDecoder().decode(bytes)));
-    if (
-      theme.targets.some(
-        (id) => !targets.some((t) => t.id === id && t.status === "export"),
-      )
-    )
-      throw new Error("One of the selected export targets is unavailable.");
-    return theme;
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new ApiError("That file isn't valid JSON.", 400);
+  }
+}
+/** Run a parser, reporting its message to the person who sent the data. */
+export function valid<T>(parse: () => T): T {
+  try {
+    return parse();
   } catch (error) {
     throw new ApiError(
-      error instanceof Error ? error.message : "Invalid theme.",
+      error instanceof Error ? error.message : "Invalid file.",
       400,
     );
   }
+}
+export function checkTargets(theme: Theme) {
+  if (
+    theme.targets.some(
+      (id) => !targets.some((t) => t.id === id && t.status === "export"),
+    )
+  )
+    throw new ApiError("One of the selected export targets is unavailable.", 400);
+  return theme;
+}
+export async function readTheme(request: Request) {
+  const raw = await readJson(request);
+  return checkTargets(valid(() => parseTheme(raw)));
 }
 export function apiFailure(error: unknown) {
   if (error instanceof ApiError)

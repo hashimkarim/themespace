@@ -1,4 +1,7 @@
 import { resolve, slugify, type Theme } from "../../../web/lib/theme";
+import { parseFontChoice } from "../../../web/lib/fonts";
+import { Faces } from "../ui/faces";
+import { FontsView, fontUiCss, newId } from "../ui/fonts";
 import type {
   AppearanceChoice,
   BackgroundMessage,
@@ -11,11 +14,15 @@ import type {
 import { sitePattern } from "../shared/messages";
 
 declare const __DEV__: boolean;
+const fontSheet = new CSSStyleSheet();
+fontSheet.replaceSync(fontUiCss);
+document.adoptedStyleSheets = [fontSheet];
 if (!__DEV__) document.getElementById("server-change")?.remove();
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
-type Tab = "studio" | "picked" | "community" | "sites";
+type Tab = "all" | "studio" | "picked" | "community";
+type Section = "themes" | "fonts" | "sites";
 
 let tabId = -1;
 let library: Library | null = null;
@@ -23,7 +30,8 @@ let state: TabState | null = null;
 let current: ThemeEntry | null = null;
 let appearance: AppearanceChoice = "auto";
 let picked: Theme | null = null;
-let tab: Tab = "studio";
+let tab: Tab = "all";
+let section: Section = "themes";
 let filterQuery = "";
 
 async function call<T>(message: BackgroundMessage): Promise<T> {
@@ -73,37 +81,38 @@ const sameRef = (a?: ThemeRef, b?: ThemeRef) =>
 
 function entries(): ThemeEntry[] {
   if (!library) return [];
-  if (tab === "studio")
-    return library.studio
-      ? [
-          {
-            ref: { kind: "studio" },
-            theme: library.studio.theme,
-            detail: library.studio.live
-              ? "Live from the ThemeSpace editor"
-              : "Your saved draft",
-          },
-        ]
-      : [];
-  if (tab === "picked")
-    return library.picked.map((theme) => ({
-      ref: { kind: "picked", id: theme.id },
-      theme,
-      detail: theme.description.replace(/ with ThemeSpace Companion\.$/, ""),
-    }));
-  return library.community.map((row) => ({
+  const studio: ThemeEntry[] = library.studio
+    ? [
+        {
+          ref: { kind: "studio" },
+          theme: library.studio.theme,
+          detail: library.studio.live ? "Studio, live" : "Studio draft",
+        },
+      ]
+    : [];
+  const yours = library.picked.map((theme): ThemeEntry => ({
+    ref: { kind: "picked", id: theme.id },
+    theme,
+    detail: theme.parent
+      ? `From ${theme.parent.name}`
+      : theme.description.replace(/ with ThemeSpace Companion\.$/, "") ||
+        "Yours",
+  }));
+  const community = library.community.map((row): ThemeEntry => ({
     ref: { kind: "public", id: row.id },
     theme: row.theme,
-    detail: row.preset
-      ? "Starter palette"
-      : `${row.theme.author} · v${row.version}`,
+    detail: row.preset ? "Starter" : `By ${row.theme.author}`,
   }));
+  if (tab === "picked") return [...studio, ...yours];
+  if (tab === "community") return community;
+  return [...studio, ...yours, ...community];
 }
 
 function themeCssVariables(theme: Theme) {
   const mode = theme.defaultAppearance;
   const c = resolve(theme, mode);
-  const kebab = (s: string) => s.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+  const kebab = (s: string) =>
+    s.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
   return (
     `/* ${theme.name} (${mode}) · ThemeSpace Companion */\n:root {\n` +
     Object.entries(c)
@@ -124,15 +133,87 @@ function downloadJson(theme: Theme) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const faces = new Faces();
+/** Your version of what's showing: presets that aren't yours get a copy. */
+function ownTheme(): Theme | null {
+  if (!current) return null;
+  if (current.ref.kind === "picked") return current.theme;
+  const { parent: _parent, ...rest } = current.theme;
+  return {
+    ...rest,
+    id: newId(rest.name),
+    name: `${rest.name.slice(0, 70)} (custom)`,
+    parent: { id: slugify(rest.id), name: rest.name, author: rest.author },
+  };
+}
+const fontsView = new FontsView(
+  {
+    save: async (fonts) => {
+      if (library) library.fonts = fonts;
+      await call({
+        type: "set-fonts",
+        fonts,
+        ...(state?.supported ? { tabId } : {}),
+      });
+    },
+    attempt: async (fonts) => {
+      if (state?.supported) await call({ type: "try-fonts", tabId, fonts });
+    },
+    savePack: async (pack) => {
+      await call({ type: "save-custom", kind: "fonts", item: pack });
+      await refresh();
+    },
+    deletePack: async (pack) => {
+      await call({ type: "delete-pack", id: pack.id });
+      await refresh();
+    },
+    attach: async (families, pack) => {
+      const theme = ownTheme();
+      if (!theme) return;
+      const next: Theme = { ...theme, fonts: { ...families } };
+      delete next.fontPack;
+      if (pack)
+        next.fontPack = { id: pack.id, name: pack.name, author: pack.author };
+      await call({ type: "save-custom", kind: "theme", item: next });
+      await preview({ ref: { kind: "picked", id: next.id }, theme: next });
+      await refresh();
+    },
+    fail: (message) => toast(message, true),
+    resized: () => {},
+  },
+  faces,
+);
+function renderFonts() {
+  if (!$("fonts").contains(fontsView.el)) $("fonts").append(fontsView.el);
+  if (!library) return;
+  fontsView.update({
+    fonts: parseFontChoice(library.fonts),
+    theme: current?.theme ?? null,
+    packs: library.packs,
+    communityPacks: library.communityPacks,
+  });
+}
+
 function renderList() {
+  for (const button of document.querySelectorAll<HTMLButtonElement>(
+    "[data-section]",
+  ))
+    button.setAttribute(
+      "aria-selected",
+      String(button.dataset.section === section),
+    );
   for (const button of document.querySelectorAll<HTMLButtonElement>(
     "[data-tab]",
   ))
-    button.setAttribute("aria-selected", String(button.dataset.tab === tab));
+    button.setAttribute("aria-pressed", String(button.dataset.tab === tab));
   const list = $("list");
+  $("fonts").hidden = section !== "fonts";
+  list.hidden = $("filters").hidden = section === "fonts";
+  $("sources").hidden = section !== "themes";
+  if (section === "fonts") return renderFonts();
   list.replaceChildren();
   const q = filterQuery.trim().toLowerCase();
-  if (tab === "sites") {
+  if (section === "sites") {
     const pinnedSites = Object.entries(library?.sites ?? {}).filter(
       ([origin, assignment]) =>
         !q ||
@@ -144,7 +225,7 @@ function renderList() {
       li.className = "empty";
       li.textContent = q
         ? "No pinned sites match your filter."
-        : "Sites where you enable 'Always use this theme here' appear here.";
+        : "Sites you always theme appear here.";
       list.append(li);
       return;
     }
@@ -173,6 +254,7 @@ function renderList() {
         await Promise.all([refresh(), refreshTab()]);
         toast(`Unpinned ${host}.`);
       });
+      unpin.classList.add("always");
       li.append(button, unpin);
       list.append(li);
     }
@@ -188,14 +270,10 @@ function renderList() {
     const li = document.createElement("li");
     li.className = "empty";
     li.textContent = q
-      ? "No themes match your filter."
-      : tab === "studio"
-        ? library?.user
-          ? "Open the ThemeSpace editor to preview your draft here."
-          : "Sign in or open the ThemeSpace editor to preview your work here."
-        : tab === "picked"
-          ? "Themes you pick up from websites appear here."
-          : (library?.communityError ?? "No published themes yet.");
+      ? "No themes match your search."
+      : tab === "picked"
+        ? "Themes you make or pick up from websites appear here."
+        : (library?.communityError ?? "No published themes yet.");
     list.append(li);
     return;
   }
@@ -227,10 +305,14 @@ function renderList() {
     );
     li.append(button);
     if (entry.ref.kind === "picked") {
-      const dl = iconButton("↓", `Download ${entry.theme.name} JSON`, async () => {
-        downloadJson(entry.theme);
-        toast(`Downloaded ${entry.theme.name} JSON.`);
-      });
+      const dl = iconButton(
+        "↓",
+        `Download ${entry.theme.name} JSON`,
+        async () => {
+          downloadJson(entry.theme);
+          toast(`Downloaded ${entry.theme.name} JSON.`);
+        },
+      );
       const open = iconButton(
         "↗",
         `Open ${entry.theme.name} in ThemeSpace`,
@@ -264,33 +346,39 @@ function renderSite() {
   $("unsupported").hidden = supported;
   $("controls").hidden = !supported;
   $("pin-row").hidden = !supported;
-  $("pickup").hidden = !supported;
+  $("pickup").hidden = !supported || !!picked;
   $("host").textContent = state?.origin
     ? new URL(state.origin).host
     : "This page";
-  const status = state?.status;
-  const stateEl = $("state");
-  stateEl.textContent = status?.applied
-    ? (status.label ?? "Themed")
+  const on = !!state?.status?.applied;
+  $("state").textContent = on
+    ? (state!.status!.label ?? "Themed")
     : "Original colors";
-  stateEl.classList.toggle("on", !!status?.applied);
-  $<HTMLButtonElement>("revert").disabled = !status?.applied;
-  $<HTMLButtonElement>("peek").disabled = !status?.applied;
+  const shown = $("now-swatches");
+  shown.hidden = !on || !current;
+  if (current) shown.replaceChildren(...swatches(current.theme).childNodes);
+  const power = $<HTMLInputElement>("power");
+  power.hidden = !supported;
+  power.checked = on;
+  power.disabled = !on && !current;
+  $<HTMLButtonElement>("peek").disabled = !on;
   for (const button of document.querySelectorAll<HTMLButtonElement>(
     "[data-appearance]",
-  ))
+  )) {
+    button.disabled = !on;
     button.setAttribute(
       "aria-pressed",
       String(button.dataset.appearance === appearance),
     );
+  }
   const pin = $<HTMLInputElement>("pin");
   pin.checked = !!state?.assignment;
   pin.disabled = !current && !state?.assignment;
   $("pin-detail").textContent = state?.assignment
-    ? `${state.assignment.theme.name} loads every time you visit.`
+    ? `${state.assignment.theme.name} loads every time you visit`
     : current
-      ? `Keep ${current.theme.name} on this site.`
-      : "Pick a theme below first.";
+      ? "Always use this theme here"
+      : "Pick a theme to use it here every time";
 }
 function renderAccount() {
   const account = $<HTMLAnchorElement>("account");
@@ -313,15 +401,33 @@ function renderAccount() {
       $("sync-grant").hidden = true;
     });
 }
+function renderSync() {
+  if (!library) return;
+  const { sync, user } = library;
+  const auto = $<HTMLInputElement>("auto-sync");
+  auto.checked = sync.auto;
+  auto.disabled = $<HTMLButtonElement>("sync-now").disabled = !user;
+  $("sync-state").textContent = !user
+    ? "Sign in to sync your themes"
+    : sync.conflicts.length
+      ? `${sync.conflicts.length} to resolve in Customize`
+      : sync.error ||
+        (sync.waiting
+          ? `${sync.waiting} ${sync.waiting === 1 ? "change" : "changes"} to sync`
+          : sync.at
+            ? "Synced"
+            : "Nothing to sync");
+  // One account action at a time: sign in first, then sync.
+  $("sync-now").hidden = !user;
+  $("auto-sync").parentElement!.hidden = !user;
+}
 function renderPicked() {
+  // The result takes the place of the buttons that made it, so nothing grows.
   $("picked-result").hidden = !picked;
+  $("pickup").hidden = !!picked || !state?.supported;
   if (!picked) return;
-  $("picked-swatches").replaceWith(
-    Object.assign(swatches(picked, true), { id: "picked-swatches" }),
-  );
+  $("picked-swatches").replaceChildren(...swatches(picked).childNodes);
   $<HTMLInputElement>("picked-name").value = picked.name;
-  $("picked-detail").textContent =
-    `${picked.defaultAppearance} theme · ready to save or publish`;
 }
 
 async function preview(entry: ThemeEntry) {
@@ -350,11 +456,19 @@ async function refreshTab() {
   renderSite();
   renderList();
 }
-async function refresh() {
-  library = await call<Library>({ type: "library" });
+async function refresh(quick = false) {
+  const next = await call<Library>({ type: "library", quick });
+  if (quick) {
+    // What this device knows, at once; the account and community follow.
+    library = next;
+    renderList();
+    return;
+  }
+  library = next;
   if (current?.ref.kind === "studio" && library.studio)
     current = { ...current, theme: library.studio.theme };
   renderAccount();
+  renderSync();
   renderList();
 }
 
@@ -374,14 +488,68 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
       if (current && state?.status?.applied) await preview(current);
     }),
   );
-$("revert").addEventListener(
+$("customize").addEventListener(
   "click",
   guard(async () => {
-    await call({ type: "revert", tabId });
-    current = null;
+    await call({ type: "open-panel", tabId });
+    // The panel lives on the page; the popup would only cover it.
+    window.close();
+  }),
+);
+$("sync-now").addEventListener(
+  "click",
+  guard(async () => {
+    $("sync-state").textContent = "Syncing…";
+    await call({ type: "sync" }).finally(refresh);
+  }),
+);
+$("auto-sync").addEventListener(
+  "change",
+  guard(async () => {
+    const on = $<HTMLInputElement>("auto-sync").checked;
+    await call({ type: "set-auto-sync", on }).finally(refresh);
+  }),
+);
+$("power").addEventListener(
+  "change",
+  guard(async () => {
+    // Off keeps the theme selected, so on brings the same one back.
+    if (!$<HTMLInputElement>("power").checked)
+      await call({ type: "revert", tabId });
+    else if (current)
+      await call({ type: "preview", tabId, entry: current, appearance });
     await refreshTab();
   }),
 );
+const menu = $("menu"),
+  menuButton = $("menu-button");
+function showMenu(open: boolean) {
+  menu.hidden = !open;
+  menuButton.setAttribute("aria-expanded", String(open));
+}
+menuButton.addEventListener("click", () => showMenu(menu.hidden === true));
+document.addEventListener("click", (event) => {
+  if (!menu.hidden && !menuButton.contains(event.target as Node))
+    showMenu(false);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || menu.hidden) return;
+  event.preventDefault();
+  showMenu(false);
+  menuButton.focus();
+});
+$("picked-close").addEventListener("click", () => {
+  picked = null;
+  renderPicked();
+});
+for (const button of document.querySelectorAll<HTMLButtonElement>(
+  "[data-section]",
+))
+  button.addEventListener("click", () => {
+    if (section === "fonts") fontsView.close();
+    section = button.dataset.section as Section;
+    renderList();
+  });
 let peeking = false;
 const startPeek = guard(async () => {
   if (peeking || !state?.status?.applied) return;
@@ -413,6 +581,9 @@ $("backup-export").addEventListener(
       exportedAt: new Date().toISOString(),
       picked: library?.picked ?? [],
       sites: library?.sites ?? {},
+      fonts: library?.fonts,
+      packs: library?.packs ?? [],
+      rules: library?.rules ?? {},
     };
     const blob = new Blob([JSON.stringify(data, null, 2) + "\n"], {
       type: "application/json",
@@ -441,12 +612,19 @@ $("backup-input").addEventListener(
       const parsed = JSON.parse(await file.text()) as {
         picked?: unknown[];
         sites?: Record<string, unknown>;
+        fonts?: unknown;
+        packs?: unknown[];
+        rules?: Record<string, unknown>;
       };
       const result = await call<{ pickedCount: number; siteCount: number }>({
         type: "import-backup",
         picked: Array.isArray(parsed.picked) ? parsed.picked : [],
         sites:
           parsed.sites && typeof parsed.sites === "object" ? parsed.sites : {},
+        fonts: parsed.fonts,
+        packs: Array.isArray(parsed.packs) ? parsed.packs : [],
+        rules:
+          parsed.rules && typeof parsed.rules === "object" ? parsed.rules : {},
       });
       await Promise.all([refresh(), refreshTab()]);
       toast(
@@ -506,13 +684,13 @@ $("scan").addEventListener(
   guard(async () => {
     const button = $<HTMLButtonElement>("scan");
     button.disabled = true;
-    button.textContent = "Reading this site's colors…";
+    button.textContent = "Reading…";
     try {
       picked = await call<Theme>({ type: "scan", tabId });
       renderPicked();
     } finally {
       button.disabled = false;
-      button.textContent = "Pick up this site's theme";
+      button.textContent = "Pick up theme";
     }
   }),
 );
@@ -537,10 +715,14 @@ $("save-picked").addEventListener(
   "click",
   guard(async () => {
     if (!picked) return;
+    const { name } = picked;
     await call({ type: "save-picked", theme: picked });
+    picked = null;
+    renderPicked();
+    section = "themes";
     tab = "picked";
     await refresh();
-    toast(`Saved ${picked.name}. Preview it on any site.`);
+    toast(`Saved ${name}. Use it on any site.`);
   }),
 );
 $("publish-picked").addEventListener(
@@ -559,7 +741,10 @@ $("grant-sync").addEventListener(
       origins: [sitePattern(base)],
     });
     if (!granted) {
-      return toast("ThemeSpace needs permission to sync your account and draft.", true);
+      return toast(
+        "ThemeSpace needs permission to sync your account and draft.",
+        true,
+      );
     }
     $("sync-grant").hidden = true;
     await refresh();
@@ -580,33 +765,21 @@ $("server-change")?.addEventListener(
 );
 
 function pickInitialTab() {
-  if (current) {
-    tab =
-      current.ref.kind === "public"
-        ? "community"
-        : current.ref.kind;
-  } else if (library?.studio) {
-    tab = "studio";
-  } else if (library?.picked.length) {
-    tab = "picked";
-  } else {
-    tab = "community";
-  }
   renderList();
+  $("list")
+    .querySelector('[aria-current="true"]')
+    ?.scrollIntoView({ block: "center" });
 }
 
 chrome.runtime.onMessage.addListener((message: PopupEvent) => {
-  if (
-    message?.type === "tab-appearance-changed" &&
-    message.tabId === tabId
-  ) {
+  if (message?.type === "tab-appearance-changed" && message.tabId === tabId) {
     appearance = message.appearance;
     if (state?.status) state.status.appearance = message.appearance;
     if (state?.preview) state.preview.appearance = message.appearance;
     if (state?.assignment) state.assignment.appearance = message.appearance;
     if (state?.origin && library?.sites[state.origin]) {
       library.sites[state.origin].appearance = message.appearance;
-      if (tab === "sites") renderList();
+      if (section === "sites") renderList();
     }
     renderSite();
   }
@@ -631,6 +804,10 @@ guard(async () => {
   }
   tabId = active?.id ?? -1;
   await refreshTab();
+  await refresh(true);
   await refresh();
   pickInitialTab();
 })();
+
+// A font being looked at is never kept just because the popup closed.
+window.addEventListener("pagehide", () => fontsView.close());

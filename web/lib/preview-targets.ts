@@ -79,8 +79,8 @@ export function previewStyle(
   return {
     ...cssVariables(theme, mode),
     ...semanticVariables(theme, mode),
-    "--ts-font-sans": `${fontVariable(theme.fonts.sans)},system-ui,sans-serif`,
-    "--ts-font-mono": `${fontVariable(theme.fonts.mono)},ui-monospace,monospace`,
+    "--ts-font-sans": `${fontVariable(theme.fonts.body ?? "Geist")},system-ui,sans-serif`,
+    "--ts-font-mono": `${fontVariable(theme.fonts.mono ?? "Geist Mono")},ui-monospace,monospace`,
     "--radius": `${theme.style.radius}px`,
     colorScheme: mode,
   };

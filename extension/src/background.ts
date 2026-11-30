@@ -1,10 +1,27 @@
 import {
+  fontCatalog,
   parseTheme,
   presets,
   resolve,
   type Appearance,
   type Theme,
 } from "../../web/lib/theme";
+import {
+  parseFontChoice,
+  parseFontPack,
+  type FontChoice,
+  type FontPack,
+} from "../../web/lib/fonts";
+import {
+  locked,
+  removeItem,
+  storeItem,
+  syncNow,
+  syncStatus,
+  type Changed,
+  type Resolution,
+} from "./sync";
+import { parseRules, type OverrideRule } from "./core/overrides";
 import { themeFromScan } from "./core/scan";
 import type {
   AppearanceChoice,
@@ -23,6 +40,7 @@ declare const __DEV__: boolean;
 
 const DEFAULT_SERVER = "https://themespace.app";
 const ENGINE = "engine.js";
+const PANEL = "panel.js";
 const PINNED_SCRIPT = "themespace-pinned";
 
 type Stored = {
@@ -30,6 +48,13 @@ type Stored = {
   picked?: Theme[];
   sites?: Record<string, SiteAssignment>;
   studio?: { theme: Theme; at: string };
+  /** One setting for every themed page, apart from the themes themselves. */
+  fonts?: FontChoice;
+  /** Font packs the person made or synced. */
+  packs?: FontPack[];
+  /** Per site, and never synced: they name the sites a person visits. */
+  rules?: Record<string, OverrideRule[]>;
+  autoSync?: boolean;
 };
 type Previews = Record<
   string,
@@ -38,6 +63,28 @@ type Previews = Record<
 
 const local = <K extends keyof Stored>(key: K) =>
   chrome.storage.local.get(key).then((v) => v[key] as Stored[K]);
+const fontChoice = async () => parseFontChoice(await local("fonts"));
+
+/** Saved themes from older versions carry fonts nobody chose; re-read them once. */
+async function migrateStored() {
+  const stored = (await chrome.storage.local.get([
+    "picked",
+    "sites",
+    "studio",
+  ])) as Stored;
+  const read = (theme: Theme) => {
+    try {
+      return parseTheme(theme);
+    } catch {
+      return theme;
+    }
+  };
+  if (stored.picked) stored.picked = stored.picked.map(read);
+  for (const site of Object.values(stored.sites ?? {}))
+    site.theme = read(site.theme);
+  if (stored.studio) stored.studio.theme = read(stored.studio.theme);
+  await chrome.storage.local.set(stored);
+}
 const server = async () => (await local("server")) ?? DEFAULT_SERVER;
 const previews = async () =>
   ((await chrome.storage.session.get("previews")).previews as
@@ -104,6 +151,27 @@ function updateBadge(tabId: number, theme?: Theme, appearance?: Appearance) {
   }
 }
 
+async function rulesFor(tabId: number) {
+  const origin = originOf((await chrome.tabs.get(tabId)).url);
+  return origin ? parseRules((await local("rules"))?.[origin]) : [];
+}
+/** The one way a theme reaches a page, so nothing arrives without its fonts and rules. */
+async function sendTheme(
+  tabId: number,
+  ref: ThemeRef,
+  theme: Theme,
+  appearance: AppearanceChoice,
+) {
+  return send<EngineStatus>(tabId, {
+    type: "ts:apply",
+    theme,
+    appearance,
+    label: label(ref, theme),
+    fonts: await fontChoice(),
+    rules: await rulesFor(tabId),
+  });
+}
+
 async function applyTo(
   tabId: number,
   ref: ThemeRef,
@@ -111,38 +179,128 @@ async function applyTo(
   appearance: AppearanceChoice,
 ) {
   await ensureEngine(tabId);
-  const status = await send<EngineStatus>(tabId, {
-    type: "ts:apply",
-    theme,
-    appearance,
-    label: label(ref, theme),
-  });
+  const status = await sendTheme(tabId, ref, theme, appearance);
   updateBadge(tabId, status.applied ? theme : undefined, status.appearance);
   return status;
 }
 
-async function fetchJson<T>(path: string): Promise<T> {
+async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(new URL(path, await server()), {
+    ...init,
     credentials: "include",
     cache: "no-store",
   });
-  if (!response.ok) throw new Error(`${response.status}`);
+  if (!response.ok) {
+    const problem = (await response.json().catch(() => null)) as {
+      error?: string;
+    } | null;
+    throw new Error(
+      response.status === 401
+        ? "Sign in to ThemeSpace to sync."
+        : (problem?.error ?? `ThemeSpace answered ${response.status}.`),
+    );
+  }
   return response.json() as Promise<T>;
 }
 
-async function library(): Promise<Library> {
+/** Make everything showing a preset follow its latest version. Call inside locked(). */
+async function followItems(changed: Changed, except?: number) {
+  const fonts = await fontChoice();
+  let fontsMoved = false;
+  const all = await previews();
+  const sites = (await local("sites")) ?? {};
+  for (const { kind, item } of changed) {
+    if (kind === "fonts") {
+      if (fonts.pack?.id === item.id) {
+        fonts.pack = item as FontPack;
+        fontsMoved = true;
+      }
+      continue;
+    }
+    const theme = item as Theme;
+    const shows = (ref: ThemeRef) => ref.kind === "picked" && ref.id === theme.id;
+    for (const [tabId, preview] of Object.entries(all))
+      if (shows(preview.ref)) {
+        all[tabId] = { ...preview, theme };
+        if (Number(tabId) !== except)
+          applyTo(Number(tabId), preview.ref, theme, preview.appearance).catch(
+            () => {},
+          );
+      }
+    const origins = Object.keys(sites).filter((o) => shows(sites[o].ref));
+    for (const origin of origins) sites[origin].theme = theme;
+    if (origins.length)
+      for (const tab of await chrome.tabs.query({})) {
+        const origin = originOf(tab.url);
+        if (
+          tab.id !== undefined &&
+          tab.id !== except &&
+          origin &&
+          origins.includes(origin) &&
+          !all[tab.id]
+        )
+          applyTo(tab.id, sites[origin].ref, theme, sites[origin].appearance).catch(
+            () => {},
+          );
+      }
+  }
+  await setPreviews(all);
+  await chrome.storage.local.set({ sites, ...(fontsMoved ? { fonts } : {}) });
+  if (fontsMoved) await showFonts();
+}
+
+async function sync(resolution?: Resolution) {
+  const changed = await syncNow(fetchJson, resolution);
+  if (changed.length) await locked(() => followItems(changed));
+}
+let syncTimer: ReturnType<typeof setTimeout> | undefined;
+/** Wait for a pause in editing, then upload. Anything missed goes with the next sync. */
+async function syncSoon(wait = 1500) {
+  if (!(await local("autoSync"))) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => void sync().catch(() => {}), wait);
+}
+let lastPull = 0;
+
+async function showPanel(tabId: number) {
+  await ensureEngine(tabId);
+  await chrome.scripting.executeScript({ target: { tabId }, files: [PANEL] });
+  const reply = (await chrome.tabs.sendMessage(tabId, { type: "ts:panel" })) as
+    | { error?: string }
+    | undefined;
+  if (reply?.error) throw new Error(reply.error);
+}
+const panels = async () =>
+  ((await chrome.storage.session.get("panels")).panels as
+    Record<string, true> | undefined) ?? {};
+async function setPanel(tabId: number, open: boolean) {
+  const all = await panels();
+  if (open) all[tabId] = true;
+  else delete all[tabId];
+  await chrome.storage.session.set({ panels: all });
+}
+
+async function library(quick = false): Promise<Library> {
   const [base, picked, stored, sites] = await Promise.all([
     server(),
     local("picked"),
     local("studio"),
     local("sites"),
   ]);
-  const [session, draft, community] = await Promise.allSettled([
-    fetchJson<{ user: Library["user"] }>("/api/session"),
-    fetchJson<{ theme: unknown; updatedAt: string | null }>("/api/draft"),
-    fetchJson<{ themes: { id: string; theme: unknown; version: number }[] }>(
+  const ask = <T>(path: string) =>
+    quick ? Promise.reject<T>(new Error("Not asked")) : fetchJson<T>(path);
+  // With auto sync on, opening anything picks up edits made elsewhere.
+  if (Date.now() - lastPull > 30_000) {
+    lastPull = Date.now();
+    void syncSoon(0);
+  }
+  const [session, draft, community, communityFonts] = await Promise.allSettled([
+    ask<{ user: Library["user"] }>("/api/session"),
+    ask<{ theme: unknown; updatedAt: string | null }>("/api/draft"),
+    ask<{ themes: { id: string; theme: unknown; version: number }[] }>(
       "/api/themes",
     ),
+    ask<{ packs: { pack: unknown }[] }>("/api/fonts"),
   ]);
   // The editor's live draft (pushed by the bridge) wins over the saved account draft.
   let studio: Library["studio"] = stored ? { ...stored, live: true } : null;
@@ -181,6 +339,20 @@ async function library(): Promise<Library> {
     picked: picked ?? [],
     community: themes,
     sites: sites ?? {},
+    rules: (await local("rules")) ?? {},
+    fonts: await fontChoice(),
+    packs: (await local("packs")) ?? [],
+    communityPacks:
+      communityFonts.status === "fulfilled"
+        ? communityFonts.value.packs.flatMap(({ pack }) => {
+            try {
+              return [parseFontPack(pack)];
+            } catch {
+              return [];
+            }
+          })
+        : [],
+    sync: await syncStatus(),
     communityError:
       community.status === "rejected"
         ? "Offline — showing starter palettes."
@@ -240,6 +412,7 @@ async function tabState(tabId: number): Promise<TabState> {
     supported: Boolean(origin),
     status,
     assignment: origin ? (sites[origin] ?? null) : null,
+    rules: origin ? parseRules((await local("rules"))?.[origin]) : [],
     preview: preview
       ? {
           ref: preview.ref,
@@ -282,6 +455,20 @@ async function studioChanged(theme: Theme) {
   }
 }
 
+/** Change the fonts wherever a theme is showing; themes themselves stay put. */
+async function showFonts() {
+  const fonts = await fontChoice();
+  for (const tab of await chrome.tabs.query({}))
+    if (tab.id !== undefined)
+      chrome.tabs.sendMessage(tab.id, { type: "ts:fonts", fonts }).catch(() => {});
+}
+
+async function fontsOn(tabId: number, fonts: FontChoice) {
+  if (!originOf((await chrome.tabs.get(tabId)).url)) return;
+  await ensureEngine(tabId);
+  await send(tabId, { type: "ts:fonts", fonts, asked: true });
+}
+
 async function openForPublish(theme: Theme) {
   await chrome.storage.session.set({ pendingImport: theme });
   const base = await server();
@@ -321,17 +508,24 @@ async function handle(
   message: BackgroundMessage,
   sender: chrome.runtime.MessageSender,
 ) {
+  // The panel speaks for the tab it's in.
+  if ("tabId" in message && message.tabId === -1) {
+    if (sender.tab?.id === undefined) throw new Error("No page to change.");
+    message = { ...message, tabId: sender.tab.id } as BackgroundMessage;
+  }
   switch (message.type) {
     case "library":
-      return library();
+      return library(message.quick);
     case "tab-state":
       return tabState(message.tabId);
     case "preview": {
       const { tabId, entry, appearance } = message;
       const status = await applyTo(tabId, entry.ref, entry.theme, appearance);
-      const all = await previews();
-      all[tabId] = { ref: entry.ref, theme: entry.theme, appearance };
-      await setPreviews(all);
+      await locked(async () => {
+        const all = await previews();
+        all[tabId] = { ref: entry.ref, theme: entry.theme, appearance };
+        await setPreviews(all);
+      });
       return status;
     }
     case "revert": {
@@ -373,23 +567,67 @@ async function handle(
       });
       return themeFromScan(sample).theme;
     }
-    case "save-picked": {
-      const theme = parseTheme(message.theme);
-      const picked = ((await local("picked")) ?? []).filter(
-        (t) => t.id !== theme.id,
-      );
-      await chrome.storage.local.set({
-        picked: [theme, ...picked].slice(0, 40),
+    case "save-picked":
+      return locked(() => storeItem("theme", message.theme, false));
+    case "delete-picked":
+      await locked(() => removeItem("theme", message.id));
+      await syncSoon();
+      return null;
+    case "delete-pack":
+      await locked(() => removeItem("fonts", message.id));
+      await syncSoon();
+      return null;
+    case "save-custom": {
+      await locked(async () => {
+        const item = await storeItem(message.kind, message.item, true);
+        // The tab being edited already shows this.
+        await followItems([{ kind: message.kind, item }], sender.tab?.id);
       });
-      return theme;
-    }
-    case "delete-picked": {
-      const picked = ((await local("picked")) ?? []).filter(
-        (t) => t.id !== message.id,
-      );
-      await chrome.storage.local.set({ picked });
+      await syncSoon();
       return null;
     }
+    case "sync":
+      await sync(message.resolution);
+      return null;
+    case "set-auto-sync":
+      await chrome.storage.local.set({ autoSync: message.on === true });
+      if (message.on) await sync();
+      return null;
+    case "save-rules": {
+      const origin = originOf((await chrome.tabs.get(message.tabId)).url);
+      if (!origin) throw new Error("This page can't have overrides.");
+      const rules = parseRules(message.rules);
+      await locked(async () => {
+        const all = (await local("rules")) ?? {};
+        if (rules.length) all[origin] = rules;
+        else delete all[origin];
+        await chrome.storage.local.set({ rules: all });
+      });
+      for (const tab of await chrome.tabs.query({}))
+        if (tab.id !== undefined && originOf(tab.url) === origin)
+          chrome.tabs
+            .sendMessage(tab.id, { type: "ts:rules", rules })
+            .catch(() => {});
+      return null;
+    }
+    case "open-panel":
+      await showPanel(message.tabId);
+      await locked(() => setPanel(message.tabId, true));
+      return null;
+    case "close-panel":
+      if (sender.tab?.id !== undefined) {
+        const id = sender.tab.id;
+        await locked(() => setPanel(id, false));
+      }
+      return null;
+    case "open-site":
+      await chrome.tabs.create({
+        url: new URL(
+          message.path.startsWith("/") ? message.path : "/",
+          await server(),
+        ).href,
+      });
+      return null;
     case "import-backup": {
       const existingPicked = (await local("picked")) ?? [];
       const mergedPicked = new Map<string, Theme>(
@@ -427,9 +665,25 @@ async function handle(
         }
       }
       await chrome.storage.local.set({
-        picked: [...mergedPicked.values()].slice(0, 40),
+        picked: [...mergedPicked.values()].slice(0, 200),
         sites: existingSites,
+        ...(message.fonts ? { fonts: parseFontChoice(message.fonts) } : {}),
       });
+      await locked(async () => {
+        const all = (await local("rules")) ?? {};
+        for (const [origin, raw] of Object.entries(message.rules ?? {})) {
+          const rules = parseRules(raw);
+          if (originOf(origin) === origin && rules.length) all[origin] = rules;
+        }
+        await chrome.storage.local.set({ rules: all });
+      });
+      for (const raw of message.packs ?? [])
+        try {
+          await locked(() => storeItem("fonts", parseFontPack(raw), false));
+        } catch {
+          /* skip invalid packs */
+        }
+      if (message.fonts) await showFonts();
       await syncPinnedScripts();
       return { pickedCount, siteCount };
     }
@@ -456,14 +710,35 @@ async function handle(
       return null;
     case "save-from-app": {
       if (!(await fromServer(sender))) return null;
-      const theme = parseTheme(message.theme);
-      const picked = ((await local("picked")) ?? []).filter(
-        (t) => t.id !== theme.id,
-      );
-      await chrome.storage.local.set({
-        picked: [theme, ...picked].slice(0, 40),
+      return locked(async () => {
+        const theme = await storeItem("theme", message.theme, false);
+        return theme.name;
       });
-      return theme.name;
+    }
+    case "set-fonts":
+      await chrome.storage.local.set({ fonts: parseFontChoice(message.fonts) });
+      await showFonts();
+      // The page it was chosen on shows it even with no theme there.
+      if (message.tabId !== undefined)
+        await fontsOn(message.tabId, await fontChoice());
+      return null;
+    case "try-fonts":
+      await fontsOn(message.tabId, message.fonts ?? (await fontChoice()));
+      return null;
+    case "font-file": {
+      // Only files we ship; never a path from the page.
+      const known = fontCatalog.some((f) =>
+        f.files.some(([file]) => file === message.file),
+      );
+      if (!known) throw new Error("Unknown font.");
+      const bytes = new Uint8Array(
+        await (
+          await fetch(chrome.runtime.getURL(`fonts/${message.file}`))
+        ).arrayBuffer(),
+      );
+      let binary = "";
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      return btoa(binary);
     }
     case "engine-ready": {
       // A page loaded with the engine: show its pinned theme unless a preview overrides it.
@@ -476,12 +751,7 @@ async function handle(
           site.ref.kind === "studio"
             ? ((await local("studio"))?.theme ?? site.theme)
             : site.theme;
-        const status = await send<EngineStatus>(tabId, {
-          type: "ts:apply",
-          theme,
-          appearance: site.appearance,
-          label: label(site.ref, theme),
-        });
+        const status = await sendTheme(tabId, site.ref, theme, site.appearance);
         updateBadge(tabId, theme, status.appearance);
       }
       return null;
@@ -555,15 +825,35 @@ chrome.runtime.onMessage.addListener(
 );
 // Previews last until the tab navigates; pinned sites re-apply on load.
 chrome.tabs.onUpdated.addListener(async (tabId, info) => {
-  if (info.status !== "loading") return;
-  updateBadge(tabId);
-  const all = await previews();
-  if (all[tabId]) {
+  if (info.status !== "loading" && info.status !== "complete") return;
+  const open = (await panels())[tabId];
+  if (info.status === "complete") {
+    // Custom mode stays through reloads and links within the site. Elsewhere
+    // the browser withdraws access, and it ends.
+    if (!open) return;
+    const preview = (await previews())[tabId];
+    try {
+      if (preview)
+        await applyTo(tabId, preview.ref, preview.theme, preview.appearance);
+      else await fontsOn(tabId, await fontChoice());
+      await showPanel(tabId);
+      return;
+    } catch {
+      await locked(() => setPanel(tabId, false));
+    }
+  } else {
+    updateBadge(tabId);
+    if (open) return;
+  }
+  await locked(async () => {
+    const all = await previews();
+    if (!all[tabId]) return;
     delete all[tabId];
     await setPreviews(all);
-  }
+  });
 });
 chrome.tabs.onRemoved.addListener(async (tabId) => {
+  await locked(() => setPanel(tabId, false));
   const all = await previews();
   if (all[tabId]) {
     delete all[tabId];
@@ -639,16 +929,12 @@ async function pickupTab(tabId: number, url?: string) {
   await ensureEngine(tabId);
   const { sample } = await send<ScanReply>(tabId, { type: "ts:scan" });
   const theme = parseTheme(themeFromScan(sample).theme);
-  const picked = ((await local("picked")) ?? []).filter(
-    (t) => t.id !== theme.id,
-  );
-  await chrome.storage.local.set({
-    picked: [theme, ...picked].slice(0, 40),
-  });
+  await locked(() => storeItem("theme", theme, false));
   await openForPublish(theme);
 }
 
 chrome.runtime.onInstalled.addListener(() => {
+  void migrateStored();
   void syncPinnedScripts();
   setupContextMenus();
 });

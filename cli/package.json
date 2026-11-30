@@ -1,0 +1,23 @@
+{
+  "name": "themespace",
+  "version": "0.1.0",
+  "description": "Put a ThemeSpace theme on your apps with one command, and take it back with another.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "bin": { "themespace": "dist/themespace.mjs" },
+  "files": ["dist", "README.md"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && tsx --test tests/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "0.25.12",
+    "fflate": "^0.8.2",
+    "tsx": "^4.23.13",
+    "typescript": "5.9.3"
+  }
+}

@@ -35,10 +35,13 @@ const colorRoles = [
 
 export function ImagePalettePicker({
   appearance,
+  initial,
   onApply,
   onCancel,
 }: {
   appearance: Appearance;
+  /** A picture to start with, instead of asking for one. */
+  initial?: File;
   onApply: (
     palettes: GeneratedPalettes,
     target: PaletteTarget,
@@ -92,6 +95,12 @@ export function ImagePalettePicker({
       if (current === request.current) setBusy(false);
     }
   };
+  const start = useRef(initial);
+  useEffect(() => {
+    // Opening the picture is what this was shown for.
+    // eslint-disable-next-line react-hooks/set-state-in-effect, react-hooks/exhaustive-deps
+    if (start.current) void choose(start.current);
+  }, []);
   const palettes =
     image && assignments ? palettesFromImage(image.colors, assignments) : null;
   const palette = palettes?.[editingMode];
@@ -175,7 +184,9 @@ export function ImagePalettePicker({
           </button>
         </div>
       </div>
-      <p className="image-palette-privacy">Your image stays on this device.</p>
+      {!initial && (
+        <p className="image-palette-privacy">Your image stays on this device.</p>
+      )}
       <div role="status" className="sr-only">
         {busy
           ? "Extracting colors from your image."

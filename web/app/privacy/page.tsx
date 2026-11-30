@@ -57,7 +57,14 @@ export default function PrivacyPage() {
                 using <code>activeTab</code> only when you click the extension.
                 Per-site host permission is requested only if you choose{" "}
                 <em>Always use this theme here</em>, and is removed when you
-                unpin that site.
+                unpin that site. Permission for all sites is requested only if
+                you turn on <em>Every site</em>, and pages are still themed
+                entirely in your browser.
+              </li>
+              <li>
+                <strong>Your fonts stay with you:</strong> Font files you add,
+                here or on the website, are kept in that browser and never
+                uploaded. Themes and font packs remember only their names.
               </li>
               <li>
                 <strong>Local storage first:</strong> Picked-up website themes,
@@ -83,6 +90,17 @@ export default function PrivacyPage() {
                 you rename it.
               </li>
             </ul>
+          </section>
+
+          <section>
+            <h2>Describe a theme</h2>
+            <p>
+              Describing a theme uses an AI you connect yourself, through a host
+              you run. Your browser talks to that host directly: your words, its
+              answers, and your key or sign-in never pass through ThemeSpace. The
+              connection is forgotten when you close the page, unless you choose
+              to stay connected in that browser.
+            </p>
           </section>
 
           <section>

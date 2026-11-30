@@ -78,7 +78,12 @@ import {
 } from "@/lib/preferences";
 import { ThemedSelect } from "./ui/select";
 import { ImagePalettePicker } from "./image-palette-picker";
-import { applyPalettes, randomPalettes } from "@/lib/palette-tools";
+import {
+  applyPalettes,
+  randomPalettes,
+  type GeneratedPalettes,
+  type PaletteTarget,
+} from "@/lib/palette-tools";
 import {
   decodeThemeShare,
   deriveCounterpartMode,
@@ -100,6 +105,7 @@ import {
 import { FontPacksPage, newPackId } from "./font-packs";
 import { FontPicker } from "./font-picker";
 import { AccessibilityReport } from "./accessibility-report";
+import { DescribeTheme } from "./describe-theme";
 import { useLibrary } from "./use-library";
 
 type View =
@@ -341,6 +347,7 @@ export function ThemeSpace({
     [publishError, setPublishError] = useState("");
   const [exportTheme, setExportTheme] = useState<Theme>(theme);
   const [imagePaletteOpen, setImagePaletteOpen] = useState(false);
+  const [describeOpen, setDescribeOpen] = useState(false);
   const [exportSearch, setExportSearch] = useState(""),
     [toast, setToast] = useState(""),
     [showAllTargets, setShowAllTargets] = useState(false);
@@ -401,6 +408,22 @@ export function ThemeSpace({
       .catch(() => setPacksError("Could not load community font packs."));
   }, [view]);
   const change = (next: Theme) => dispatch({ type: "edit", theme: next });
+  const applyImage = (
+    palettes: GeneratedPalettes,
+    target: PaletteTarget,
+    natural: Appearance | null,
+  ) => {
+    const next = applyPalettes(theme, palettes, target);
+    // A dark screenshot imports as a dark-first theme, matching its source.
+    change(
+      target === "both" && natural
+        ? { ...next, defaultAppearance: natural }
+        : next,
+    );
+    notify(
+      `Image palette applied to ${target === "both" ? "light and dark" : target}. Undo to go back.`,
+    );
+  };
   const refreshCatalog = useCallback(async () => {
     try {
       const data = await request<{ themes: PublishedTheme[] }>("/api/themes");
@@ -1266,6 +1289,14 @@ export function ThemeSpace({
                           >
                             <ImagePlus size={13} />
                             From image
+                          </button>
+                          <button
+                            type="button"
+                            className="secondary-button"
+                            onClick={() => setDescribeOpen(true)}
+                          >
+                            <Sparkles size={13} />
+                            Describe
                           </button>
                         </div>
                         <div
@@ -2435,17 +2466,32 @@ export function ThemeSpace({
               appearance={appearance}
               onCancel={() => setImagePaletteOpen(false)}
               onApply={(palettes, target, natural) => {
-                const next = applyPalettes(theme, palettes, target);
-                // A dark screenshot imports as a dark-first theme, matching its source.
-                change(
-                  target === "both" && natural
-                    ? { ...next, defaultAppearance: natural }
-                    : next,
-                );
+                applyImage(palettes, target, natural);
                 setImagePaletteOpen(false);
-                notify(
-                  `Image palette applied to ${target === "both" ? "light and dark" : target}. Undo to go back.`,
-                );
+              }}
+            />
+          </Modal>
+        )}
+        {describeOpen && (
+          <Modal
+            open={describeOpen}
+            onOpenChange={setDescribeOpen}
+            title="Describe a theme."
+            description="Say what it should feel like. Your own AI makes the colors."
+            className="image-palette-modal"
+          >
+            <DescribeTheme
+              theme={theme}
+              appearance={appearance}
+              onCancel={() => setDescribeOpen(false)}
+              onApply={(next) => {
+                change(next);
+                setDescribeOpen(false);
+                notify(`${next.name} is in the studio. Undo to go back.`);
+              }}
+              onPalettes={(palettes, target, natural) => {
+                applyImage(palettes, target, natural);
+                setDescribeOpen(false);
               }}
             />
           </Modal>

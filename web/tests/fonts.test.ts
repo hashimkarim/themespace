@@ -11,6 +11,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fontCatalog, isFamily, languages, scriptFile } from "../lib/theme";
 import { describeFontFile, isFontFile } from "../lib/own-fonts";
 import { sameFonts, samples, shuffleFonts } from "../lib/font-samples";
+import { codeLanguages, tokenize } from "../lib/code-samples";
 import { cssVariables } from "../lib/exporters";
 import { planSync } from "../lib/library";
 import {
@@ -240,4 +241,30 @@ test("every language has words in its own script, and shuffles only pair real fo
   }
   assert.ok(sameFonts({ body: "A", mono: "M" }, { mono: "M", body: "A" }));
   assert.ok(!sameFonts({ body: "A" }, { body: "A", heading: "A" }));
+});
+
+test("code is colored without losing a character, in every language and half-typed", () => {
+  for (const language of codeLanguages) {
+    const tokens = tokenize(language, language.code);
+    assert.equal(tokens.map((t) => t.text).join(""), language.code, language.id);
+    const kinds = new Set(tokens.map((t) => t.kind));
+    for (const kind of ["keyword", "string", "number"] as const)
+      assert.ok(kinds.has(kind), `${language.id} has no ${kind}`);
+    for (let i = 0; i < language.code.length; i += 7) {
+      const part = language.code.slice(0, i);
+      assert.equal(tokenize(language, part).map((t) => t.text).join(""), part);
+    }
+    const start = Date.now();
+    for (const nasty of ["\\".repeat(20000), '"'.repeat(20000), "a".repeat(20000), "/*".repeat(10000), "(".repeat(20000), " ".repeat(20000), "-".repeat(20000)])
+      tokenize(language, nasty);
+    assert.ok(Date.now() - start < 3000, `${language.id} is quick on anything: ${Date.now() - start}ms`);
+  }
+  const kind = (id: string, text: string) =>
+    tokenize(codeLanguages.find((l) => l.id === id)!, codeLanguages.find((l) => l.id === id)!.code).find((t) => t.text === text)?.kind;
+  assert.equal(kind("typescript", "settle"), "function");
+  assert.equal(kind("typescript", "Promise"), "type");
+  assert.equal(kind("python", "self"), "keyword");
+  assert.equal(kind("rust", "brightest"), "function");
+  assert.equal(kind("json", '"name"'), "type");
+  assert.equal(kind("shell", "themespace"), "function");
 });

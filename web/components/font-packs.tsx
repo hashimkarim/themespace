@@ -41,6 +41,7 @@ import {
 } from "@/lib/theme";
 import { fontVariable } from "@/lib/preferences";
 import { FontBrowser, fontLabel } from "./font-picker";
+import { CodeSpecimen } from "./code-specimen";
 import { addFonts, useOwnFonts } from "./use-own-fonts";
 
 const css = (family: string | undefined, fallback: string) =>
@@ -113,7 +114,7 @@ function Words({
   style,
   onFocus,
 }: {
-  as: "p" | "div" | "pre";
+  as: "p" | "div";
   text: string;
   label: string;
   className: string;
@@ -252,6 +253,16 @@ export function FontPacksPage({
         ? "Mixed"
         : "Website default";
   const aim = (to: Slot) => {
+    const el = root.current?.querySelector<HTMLElement>(`[data-part="${to}"]`);
+    const box = el?.parentElement;
+    if (el && box && !el.contains(document.activeElement)) {
+      const top = el.offsetTop - box.offsetTop;
+      if (
+        top < box.scrollTop ||
+        top + el.offsetHeight > box.scrollTop + box.clientHeight
+      )
+        box.scrollTo({ top: top - 16 });
+    }
     setSlot(to);
     setShelf("fonts");
     setTrial(null);
@@ -304,6 +315,13 @@ export function FontPacksPage({
     "--fit-accent": c.accent,
     "--fit-fill": c.accentFill,
     "--fit-on-fill": c.accentForeground,
+    "--fit-keyword": c.syntaxKeyword,
+    "--fit-string": c.syntaxString,
+    "--fit-number": c.syntaxNumber,
+    "--fit-function": c.syntaxFunction,
+    "--fit-type": c.syntaxType,
+    "--fit-comment": c.syntaxComment,
+    "--fit-selection": c.selection,
     "--fit-base": `${size}px`,
     "--fit-radius": `${theme.style.radius}px`,
     fontFamily: css(fonts.body, "system-ui, sans-serif"),
@@ -436,13 +454,9 @@ export function FontPacksPage({
             <span>Aa Bb Cc @ &amp; ?!</span>
           </div>
           <div {...part("mono")} dir="ltr">
-            <Words
-              as="pre"
-              className="fit-code"
-              label="Code"
-              text={`const home = rooms.find((r) => r.yours);\nif (home !== null) stay(0O1lI);`}
+            <CodeSpecimen
               style={{ fontFamily: css(fonts.mono, "ui-monospace, monospace") }}
-              onFocus={() => aim("mono")}
+              onFocus={() => slot !== "mono" && aim("mono")}
             />
           </div>
         </div>

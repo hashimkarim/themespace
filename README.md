@@ -211,7 +211,7 @@ multiple Better Auth instances and community moderation are separate work.
 ## References
 
 The [Comfy collection](https://github.com/Hashim-K/comfy-themes) and
-[`comfy-theme` skill](/home/hashim/.agents/skills/comfy-theme/SKILL.md) informed the
+`comfy-theme` skill informed the
 shared-palette and app-adapter model. Comfy is a preset, with its source recorded.
 [Open Design](https://github.com/nexu-io/open-design/blob/main/design-systems/README.md)
 and [Claude Design](https://support.claude.com/en/articles/14604397-set-up-your-design-system-in-claude-design)

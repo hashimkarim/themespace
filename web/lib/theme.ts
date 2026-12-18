@@ -187,7 +187,19 @@ export const readableOn = (color: string) =>
   contrast(color, "#101320") > contrast(color, "#ffffff")
     ? "#101320"
     : "#ffffff";
+/** Every colour a theme exports, with its contrast applied. */
 export function resolve(theme: Theme, appearance: Appearance): Resolved {
+  return withContrast(
+    resolveSource(theme, appearance),
+    theme.style.contrast,
+    appearance,
+  );
+}
+/**
+ * The colours before contrast. Anything that edits a colour starts from these,
+ * or the contrast would be saved into the colour and applied twice.
+ */
+export function resolveSource(theme: Theme, appearance: Appearance): Resolved {
   const p = theme.modes[appearance];
   if (!p) throw new Error(`This theme has no ${appearance} appearance.`);
   const { overrides, ...base } = p;
@@ -243,7 +255,7 @@ export function resolve(theme: Theme, appearance: Appearance): Resolved {
   ansi.forEach((color, index) => {
     c[`ansi${index}`] = color;
   });
-  return withContrast({ ...c, ...overrides }, theme.style.contrast, appearance);
+  return { ...c, ...overrides };
 }
 /** A theme's code size when it has none: the base size, within the code range. */
 export const codeSizeFor = (size: number) => Math.min(18, Math.max(10, size));

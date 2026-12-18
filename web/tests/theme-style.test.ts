@@ -72,3 +72,22 @@ test("glass and code size are exported only away from their defaults", () => {
   assert.match(tokens, /"codeFontSize"/);
   assert.match(tokens, /"glassOpacity"/);
 });
+
+test("editing starts from colours before contrast, so it isn't applied twice", async () => {
+  const { resolveSource } = await import("../lib/theme");
+  const { fixContrast } = await import("../lib/accessibility");
+  const normal = saved(older);
+  assert.deepEqual(
+    resolveSource(withStyle(normal, { contrast: 60 }), "dark"),
+    resolve(normal, "dark"),
+  );
+  const plain = fixContrast(normal, "dark");
+  // Faded contrast is undone first, then the fix matches a normal theme's.
+  const faded = fixContrast(withStyle(normal, { contrast: 60 }), "dark");
+  assert.equal(faded.style.contrast, 100);
+  assert.deepEqual(faded.modes, plain.modes);
+  // More contrast stays, and none of it is saved into the colours.
+  const boosted = fixContrast(withStyle(normal, { contrast: 150 }), "dark");
+  assert.equal(boosted.style.contrast, 150);
+  assert.deepEqual(boosted.modes, plain.modes);
+});

@@ -22,10 +22,16 @@ which older Companion and CLI versions refuse.
 - **Contrast** is applied when colours are resolved, so every export,
   preview and the accessibility report already include it. It adjusts the
   foreground, muted text, comments and borders, including colours a theme
-  overrides.
+  overrides. Anything that edits a colour (the studio's pickers, the
+  Companion's panel, the contrast fix) starts from the colours before
+  contrast, so contrast is never saved into a colour. The contrast fix also
+  returns contrast below 100 to 100, since fading works against it.
 - **Glass** and **code size** have no colour, so only exports that can carry
-  them do: CSS, Tailwind and shadcn as `--ts-glass` and `--ts-code-size`,
-  and the design tokens file. They are written only when not at their default.
+  them do: the CSS-variable exports (CSS, Tailwind, shadcn, Stylus) as
+  `--ts-glass` and `--ts-code-size`, and the design tokens file. They are
+  written only when not at their default. Exports provide the values, not
+  the styling: the app chooses which menus and dialogs use `--ts-glass`, as
+  ThemeSpace's own shadcn preview does.
 - App files that hold colours only, such as T3 Code's theme file, can't carry
   glass or sizes. Those stay app settings there.
 - Older Companion versions keep only the fields they know. If one of them

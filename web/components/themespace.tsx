@@ -51,6 +51,7 @@ import {
   presets,
   remixTheme,
   resolve,
+  resolveSource,
   slugify,
   type Appearance,
   type BaseRole,
@@ -946,7 +947,8 @@ export function ThemeSpace({
       setPublishing(false);
     }
   }
-  const c = resolve(theme, appearance),
+  // The pickers edit colours, so they show them before contrast.
+  const c = resolveSource(theme, appearance),
     availableForExport = exportTargets.filter((t) =>
       `${t.name} ${t.category}`
         .toLowerCase()

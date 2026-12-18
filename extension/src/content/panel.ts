@@ -1,6 +1,7 @@
 import {
   hexPattern,
   resolve,
+  resolveSource,
   slugify,
   type Appearance,
   type Theme,
@@ -1238,7 +1239,8 @@ class Panel {
   }
   /** The controls for one theme value, wherever it's shown. */
   private themeColor(role: string, label: string): HTMLElement[] {
-    const value = resolve(this.current!.theme, this.appearance)[role];
+    // Edits start before contrast, or it would be saved into the colour.
+    const value = resolveSource(this.current!.theme, this.appearance)[role];
     const swatch = make("input", {
       type: "color",
       label: `${label} color`,

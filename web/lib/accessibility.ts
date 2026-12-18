@@ -2,6 +2,7 @@ import {
   contrast,
   readableOn,
   resolve,
+  resolveSource,
   rgb,
   type Appearance,
   type Palette,
@@ -245,7 +246,12 @@ export function fixContrast(
 ): Theme {
   const palette = theme.modes[mode];
   if (!palette) return theme;
-  let next = theme;
+  // Faded contrast works against the fix, so it goes back to normal. The fix
+  // then works on colours before contrast; more contrast only adds to it.
+  let next =
+    theme.style.contrast < 100
+      ? { ...theme, style: { ...theme.style, contrast: 100 } }
+      : theme;
   const set = (role: string, value: string) => {
     const p = next.modes[mode]!;
     next = withPalette(
@@ -260,7 +266,7 @@ export function fixContrast(
   // twice, because the panels it sits on are mixed from it.
   for (const pass of [0, 1, 2])
     for (const [role, on, , graphic] of pairs) {
-      const c = resolve(next, mode);
+      const c = resolveSource(next, mode);
       if (pass === 0 && !isBase(palette, role)) continue;
       const goal = target(level, graphic);
       const backgrounds = on.map((name) => c[name]);
@@ -275,7 +281,7 @@ export function fixContrast(
       set(role, color);
     }
   // Mixed backgrounds can end up between light and dark; text can't win there.
-  const c = resolve(next, mode);
+  const c = resolveSource(next, mode);
   for (const role of ["elevated", "input", "hover", "selection"]) {
     const text = role === "selection" ? c.selectionForeground : c.foreground;
     if (contrast(text, c[role]) < target(level))

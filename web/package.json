@@ -17,6 +17,7 @@
     "test": "tsx --test tests/*.test.ts",
     "test:api": "tsx scripts/test-api.ts",
     "test:production": "tsx scripts/test-api.ts --production",
+    "rust:fixtures": "tsx scripts/rust-fixtures.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -1,0 +1,90 @@
+{
+ "comfy": [
+  "Plus Jakarta Sans",
+  "JetBrains Mono"
+ ],
+ "afterglow": [
+  "DM Sans",
+  "IBM Plex Mono"
+ ],
+ "matcha": [
+  "Plus Jakarta Sans",
+  "IBM Plex Mono"
+ ],
+ "tideline": [
+  "Inter",
+  "JetBrains Mono"
+ ],
+ "papertrail": [
+  "IBM Plex Sans",
+  "IBM Plex Mono"
+ ],
+ "orchid": [
+  "Space Grotesk",
+  "Fira Code"
+ ],
+ "dracula": [
+  "DM Sans",
+  "Fira Code"
+ ],
+ "one-dark": [
+  "Inter",
+  "Fira Code"
+ ],
+ "catppuccin": [
+  "Plus Jakarta Sans",
+  "JetBrains Mono"
+ ],
+ "tokyo-night": [
+  "Space Grotesk",
+  "JetBrains Mono"
+ ],
+ "nord": [
+  "Rubik",
+  "Source Code Pro"
+ ],
+ "gruvbox": [
+  "IBM Plex Sans",
+  "Fira Code"
+ ],
+ "rose-pine": [
+  "DM Sans",
+  "IBM Plex Mono"
+ ],
+ "solarized": [
+  "IBM Plex Sans",
+  "Source Code Pro"
+ ],
+ "kanagawa": [
+  "IBM Plex Sans",
+  "JetBrains Mono"
+ ],
+ "everforest": [
+  "DM Sans",
+  "Fira Code"
+ ],
+ "github": [
+  "Inter",
+  "JetBrains Mono"
+ ],
+ "monokai": [
+  "Inter",
+  "Source Code Pro"
+ ],
+ "ayu": [
+  "Inter",
+  "IBM Plex Mono"
+ ],
+ "vesper": [
+  "Geist",
+  "Geist Mono"
+ ],
+ "synthwave-84": [
+  "Space Grotesk",
+  "Fira Code"
+ ],
+ "flexoki": [
+  "IBM Plex Sans",
+  "IBM Plex Mono"
+ ]
+}

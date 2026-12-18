@@ -304,7 +304,7 @@ const number = (value: unknown, min: number, max: number, name: string) => {
   return value;
 };
 /** Families ThemeSpace once attached to its presets. Only used to recognize and drop them. */
-const assignedFonts: Record<string, [string, string]> = {
+export const assignedFonts: Record<string, [string, string]> = {
   comfy: ["Plus Jakarta Sans", "JetBrains Mono"],
   afterglow: ["DM Sans", "IBM Plex Mono"],
   matcha: ["Plus Jakarta Sans", "IBM Plex Mono"],

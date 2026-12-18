@@ -1,0 +1,5 @@
+[workspace]
+members = ["themespace"]
+# gpui-kit and egui can pin conflicting dependencies, so it keeps its own lock file.
+exclude = ["themespace-gpui"]
+resolver = "3"

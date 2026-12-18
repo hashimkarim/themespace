@@ -21,6 +21,8 @@
   - `themespace logout` deletes the file and revokes the session on the
     server.
   - `themespace whoami` prints the account name, or "Not signed in".
+  - `login --json` prints only the code, the link and the outcome, for
+    hashstack's panel. No output form ever contains the token.
 - `/api/library` accepts the bearer token as well as the session cookie, read
   only for now (GET). Writing stays cookie and Companion only.
 

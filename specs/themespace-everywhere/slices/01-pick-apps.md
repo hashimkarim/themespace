@@ -23,6 +23,12 @@
   it wears (from the state records), and its mode.
 - `themespace undo` with no app undoes the last apply, as now; `--app x` stays
   per app. The help text shows the per-app form first.
+- `--json` on `apps`, `status`, `apply --dry-run` and `undo --dry-run`, for
+  hashstack's previews. A dry run lists one entry per file:
+  `{ app, path, action: "create" | "change" | "restore", summary }`, plus any
+  program it would run. The shape is documented in `cli/README.md` and
+  covered by a test, since hashstack depends on it. `--json` without
+  `--dry-run` or `--yes` is refused: there's no one to ask.
 
 ## Seam
 
@@ -47,7 +53,9 @@ node dist/themespace.mjs status
   - `--yes` alone → refusal;
   - `--app bat` → only bat's files change;
   - `--all --yes` → every found app, as before;
-  - `status` after applying bat → bat shows the theme, others show none.
+  - `status` after applying bat → bat shows the theme, others show none;
+  - `apply --dry-run --json` and `undo --dry-run --json` match the documented
+    shape.
 - The existing CLI tests stay green.
 
 ## Delegated

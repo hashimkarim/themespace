@@ -13,7 +13,7 @@ has contrast, glass and code size on the local branch `feat/theme-controls`
 (see `docs/theme-format.md`); this feature builds on it but doesn't need it
 merged first.
 
-**Pick up at slice 01.** Work on a branch, one slice at a time; each slice
+**Pick up at slice 01.** hashstack has replied (slice 06): its first step needs only slices 02 and 05. Work on a branch, one slice at a time; each slice
 leaves something runnable and its tests green before the next starts.
 
 **Warnings:**
@@ -71,6 +71,11 @@ CLI (02) and the skill (05) at a pinned commit. 07 needs 03 and 04.
 - **Each side keeps its job.** hashstack knows the machine and the agents;
   ThemeSpace knows the 47 file formats. hashstack calls the `themespace` CLI
   and never generates theme files itself.
+- **hashstack's answers (2026-12-18, slice 06):** connector entry fits; the
+  panel pages are hashstack commands wrapping the CLI's `--json` dry runs;
+  no scheduler in hashstack (ThemeSpace offers an opt-in timer instead); its
+  own panels read `~/.config/hashstack/theme.json`, format to come from
+  hashstack.
 - **Compatibility:** the CLI isn't published, so changing `apply`'s default is
   a hard cutover with no shim. Device sign-in adds database tables through a
   normal Drizzle migration. No other migrations or compatibility layers.
@@ -107,8 +112,7 @@ Rejected:
 
 - Whether `deviceAuthorization` works on both runtimes (Worker/D1 previews
   and Node/better-sqlite3 production). Slice 03 proves it first.
-- How hashstack schedules `themespace sync`, and how its panel shows the
-  library. That's hashstack's call (slice 06).
+- hashstack's role list for `~/.config/hashstack/theme.json` (slice 06).
 - The theme panel package needs its own spec (slice 08).
 
 ## Review map

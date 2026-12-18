@@ -20,6 +20,11 @@ follow it catch up, without touching anything else.
   the token diff (which values changed) and rewrites only files whose hash
   still matches what it wrote. Edited files are listed and left alone.
 - `status` shows which apps follow which theme and whether they're behind.
+  `status --json` has a `behind` field per app, so hashstack's health check
+  can say "N followed apps are behind" and offer a previewed sync.
+- `themespace sync --install-timer` (opt-in) installs a systemd user timer or
+  launchd agent that ThemeSpace owns; `--remove-timer` takes it away. This is
+  the only automatic sync. hashstack declined to schedule it.
 
 ## Seam
 
@@ -36,5 +41,4 @@ CLI tests against a local server in a throwaway home:
 
 ## Not in this slice
 
-A background daemon. The owner can ask for one later; hashstack's schedule
-(slice 06) covers the automatic case meanwhile.
+A background daemon. The opt-in timer covers the automatic case.

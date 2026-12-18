@@ -1,4 +1,5 @@
 import {
+  codeSizeFor,
   mix,
   parseTheme,
   resolve,
@@ -70,7 +71,22 @@ export function cssVariables(theme: Theme, mode: Appearance) {
     "--ts-spacing": `${theme.style.spacing}px`,
     "--ts-shadow": `0 6px 24px rgb(0 0 0 / ${theme.style.shadow})`,
     "--ts-motion": `${theme.style.motion}ms`,
+    ...extraStyle(theme, {
+      codeSize: (px) => ["--ts-code-size", `${px}px`],
+      glass: (percent) => ["--ts-glass", `${percent}%`],
+    }),
   };
+}
+/** Style fields written only away from their defaults, so older themes export as before. */
+function extraStyle<T>(
+  theme: Theme,
+  write: Record<"codeSize" | "glass", (value: number) => [string, T]>,
+): Record<string, T> {
+  const { size, codeSize, glass } = theme.style;
+  return Object.fromEntries([
+    ...(codeSize !== codeSizeFor(size) ? [write.codeSize(codeSize)] : []),
+    ...(glass < 100 ? [write.glass(glass)] : []),
+  ]);
 }
 function cssBlock(selector: string, values: Record<string, string>) {
   return `${selector} {\n${Object.entries(values)
@@ -227,6 +243,13 @@ function tokenJSON(theme: Theme, mode: Appearance) {
       $type: "duration",
       $value: { value: theme.style.motion, unit: "ms" },
     },
+    ...extraStyle<object>(theme, {
+      codeSize: (px) => [
+        "codeFontSize",
+        { $type: "dimension", $value: { value: px, unit: "px" } },
+      ],
+      glass: (percent) => ["glassOpacity", { $type: "number", $value: percent / 100 }],
+    }),
   });
 }
 function vscodeColors(c: Resolved) {

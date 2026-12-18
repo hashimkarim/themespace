@@ -32,12 +32,16 @@ export interface Theme {
   fonts: FontFamilies;
   /** The pack those families were attached from. The theme keeps its own copy. */
   fontPack?: { id: string; name: string; author: string };
+  /** What each field means and its default: docs/theme-format.md. */
   style: {
     size: number;
+    codeSize: number;
     radius: number;
     spacing: number;
     shadow: number;
     motion: number;
+    contrast: number;
+    glass: number;
   };
   targets: string[];
   parent?: { id: string; name: string; author: string; version?: number };
@@ -183,7 +187,19 @@ export const readableOn = (color: string) =>
   contrast(color, "#101320") > contrast(color, "#ffffff")
     ? "#101320"
     : "#ffffff";
+/** Every colour a theme exports, with its contrast applied. */
 export function resolve(theme: Theme, appearance: Appearance): Resolved {
+  return withContrast(
+    resolveSource(theme, appearance),
+    theme.style.contrast,
+    appearance,
+  );
+}
+/**
+ * The colours before contrast. Anything that edits a colour starts from these,
+ * or the contrast would be saved into the colour and applied twice.
+ */
+export function resolveSource(theme: Theme, appearance: Appearance): Resolved {
   const p = theme.modes[appearance];
   if (!p) throw new Error(`This theme has no ${appearance} appearance.`);
   const { overrides, ...base } = p;
@@ -240,6 +256,27 @@ export function resolve(theme: Theme, appearance: Appearance): Resolved {
     c[`ansi${index}`] = color;
   });
   return { ...c, ...overrides };
+}
+/** A theme's code size when it has none: the base size, within the code range. */
+export const codeSizeFor = (size: number) => Math.min(18, Math.max(10, size));
+/**
+ * Below 100 fades text and borders toward the background; above, pushes text
+ * toward black or white and borders toward the text, a quarter as far.
+ */
+function withContrast(c: Resolved, level: number, appearance: Appearance) {
+  if (level === 100) return c;
+  const base = Math.min(level, 100) / 100,
+    boost = Math.max(level - 100, 0) / 100,
+    target = appearance === "dark" ? "#ffffff" : "#000000",
+    text = (color: string) => mix(mix(c.background, color, base), target, boost),
+    foreground = text(c.foreground);
+  return {
+    ...c,
+    foreground,
+    muted: text(c.muted),
+    syntaxComment: text(c.syntaxComment),
+    border: mix(mix(c.background, c.border, base), foreground, boost / 4),
+  };
 }
 const object = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -367,6 +404,8 @@ export function parseTheme(value: unknown): Theme {
     )
   )
     throw new Error("Invalid export targets.");
+  // Older themes kept the base size with the families.
+  const size = number(style.size ?? fonts.size ?? 14, 11, 22, "font size");
   const license = t.license;
   if (
     license !== "CC0-1.0" &&
@@ -392,12 +431,15 @@ export function parseTheme(value: unknown): Theme {
     modes: parsed,
     fonts: {},
     style: {
-      // Older themes kept the base size with the families.
-      size: number(style.size ?? fonts.size ?? 14, 11, 22, "font size"),
+      size,
+      codeSize: number(style.codeSize ?? codeSizeFor(size), 10, 18, "code size"),
       radius: number(style.radius, 0, 24, "radius"),
       spacing: number(style.spacing, 2, 8, "spacing"),
       shadow: number(style.shadow, 0, 1, "shadow"),
       motion: number(style.motion, 0, 600, "motion"),
+      // Added later; their defaults change nothing (docs/theme-format.md).
+      contrast: number(style.contrast ?? 100, 50, 200, "contrast"),
+      glass: number(style.glass ?? 100, 40, 100, "glass opacity"),
     },
     targets: [...new Set(t.targets as string[])],
   };
@@ -470,10 +512,13 @@ function preset(
     fonts: { ...extra?.fonts },
     style: {
       size: 14,
+      codeSize: codeSizeFor(extra?.style?.size ?? 14),
       radius: 8,
       spacing: 4,
       shadow: 0.2,
       motion: 150,
+      contrast: 100,
+      glass: 100,
       ...extra?.style,
     },
     targets: ["css", "scss", "tailwind", "shadcn", "ghostty", "vscode"],

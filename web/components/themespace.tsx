@@ -44,12 +44,14 @@ import Link from "next/link";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   baseRoles,
+  codeSizeFor,
   extraRoles,
   hexPattern,
   parseTheme,
   presets,
   remixTheme,
   resolve,
+  resolveSource,
   slugify,
   type Appearance,
   type BaseRole,
@@ -945,7 +947,8 @@ export function ThemeSpace({
       setPublishing(false);
     }
   }
-  const c = resolve(theme, appearance),
+  // The pickers edit colours, so they show them before contrast.
+  const c = resolveSource(theme, appearance),
     availableForExport = exportTargets.filter((t) =>
       `${t.name} ${t.category}`
         .toLowerCase()
@@ -1530,6 +1533,32 @@ export function ThemeSpace({
                             value: theme.style.size,
                           },
                           {
+                            key: "codeSize",
+                            label: "Code type size",
+                            min: 10,
+                            max: 18,
+                            unit: "px",
+                            value: theme.style.codeSize,
+                          },
+                          {
+                            key: "contrast",
+                            label: "Contrast",
+                            min: 50,
+                            max: 200,
+                            step: 5,
+                            unit: "%",
+                            value: theme.style.contrast,
+                          },
+                          {
+                            key: "glass",
+                            label: "Glass opacity",
+                            min: 40,
+                            max: 100,
+                            step: 5,
+                            unit: "%",
+                            value: theme.style.glass,
+                          },
+                          {
                             key: "radius",
                             label: "Corner radius",
                             min: 0,
@@ -1584,6 +1613,12 @@ export function ThemeSpace({
                                   ...theme,
                                   style: {
                                     ...theme.style,
+                                    // Code size follows the base size until it's set.
+                                    ...(control.key === "size" &&
+                                    theme.style.codeSize ===
+                                      codeSizeFor(theme.style.size)
+                                      ? { codeSize: codeSizeFor(+e.target.value) }
+                                      : {}),
                                     [control.key]: +e.target.value,
                                   },
                                 })

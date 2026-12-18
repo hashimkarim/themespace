@@ -1369,7 +1369,7 @@ input[type="color"]::-webkit-color-swatch {
   border-color: var(--ts-border);
   color: var(--ts-foreground);
   font-family: var(--ts-font-mono);
-  font-size: calc(var(--ts-font-size) * 0.62);
+  font-size: calc(var(--ts-code-size, var(--ts-font-size)) * 0.62);
   border-radius: calc(var(--ts-radius) * 0.7);
   overflow-x: auto;
   white-space: nowrap;
@@ -1400,7 +1400,7 @@ input[type="color"]::-webkit-color-swatch {
 }
 .theme-scope .mini-terminal p {
   font-family: var(--ts-font-mono);
-  font-size: calc(var(--ts-font-size) * 0.6);
+  font-size: calc(var(--ts-code-size, var(--ts-font-size)) * 0.6);
 }
 .theme-scope .mini-terminal .terminal-comment {
   font-size: 8px;
@@ -6583,6 +6583,27 @@ body {
     [data-slot="tooltip-content"]
   ) {
   z-index: 150;
+}
+/* Glass lets what's behind menus and dialogs show through (docs/theme-format.md). */
+.shadcn-preview-scope[data-glass]
+  :is(
+    [data-slot="popover-content"],
+    [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="select-content"],
+    [data-slot="hover-card-content"]
+  ) {
+  background-color: color-mix(in srgb, var(--popover) var(--ts-glass), transparent);
+  backdrop-filter: blur(12px) saturate(1.1);
+}
+.shadcn-preview-scope[data-glass]
+  :is(
+    [data-slot="dialog-content"],
+    [data-slot="sheet-content"],
+    [data-slot="alert-dialog-content"]
+  ) {
+  background-color: color-mix(in srgb, var(--background) var(--ts-glass), transparent);
+  backdrop-filter: blur(12px) saturate(1.1);
 }
 .shadcn-preview-scope[data-motion="off"] *,
 .shadcn-preview-scope[data-motion="off"] *::before,

@@ -8,12 +8,13 @@ current.
 
 ## Next Agent Prompt
 
-**Status (2026-12-18):** slice 01 done on branch `feat/cli-pick-apps` (not pushed). The theme format already
+**Status (2026-12-19):** slice 01 done on branch `feat/cli-pick-apps` (not pushed). The theme format already
 has contrast, glass and code size on the local branch `feat/theme-controls`
 (see `docs/theme-format.md`); this feature builds on it but doesn't need it
 merged first.
 
-**Pick up at slice 02 or 03** (independent). hashstack has replied (slice 06): its first step needs only slices 02 and 05. Work on a branch, one slice at a time; each slice
+**Pick up at slice 02, 03 or 09** (independent; 02 needs the owner's npm
+account). hashstack has replied (slice 06): its first step needs only slices 02 and 05. Work on a branch, one slice at a time; each slice
 leaves something runnable and its tests green before the next starts.
 
 **Warnings:**
@@ -32,6 +33,7 @@ leaves something runnable and its tests green before the next starts.
 - [ ] 06 hashstack handoff — `slices/06-hashstack.md`
 - [ ] 07 Sync the apps and projects you chose — `slices/07-sync.md`
 - [ ] 08 The theme panel package, recommended by the skill — `slices/08-theme-panel.md`
+- [ ] 09 Rust libraries for egui and GPUI — `slices/09-rust-libraries.md`
 
 Update this section (status, pickup point, ticks) before you end a pass.
 
@@ -44,6 +46,7 @@ Update this section (status, pickup point, ticks) before you end a pass.
                      │
                      └──► 07 sync
 08 panel package (own spec) ──► 05 skill recommends it once it exists
+09 Rust libraries ────────────► 05 likewise, for egui and GPUI apps
 ```
 
 01 and 03 can run in parallel. 05 needs 04's commands. 06 needs a published
@@ -63,6 +66,8 @@ CLI (02) and the skill (05) at a pinned commit. 07 needs 03 and 04.
   that needs a theme switcher, the skill recommends the ThemeSpace panel
   package (slice 08) instead of building one.
 - **Sync is wanted**, for apps (`--follow`) and projects (`pull --update`).
+- **Native Rust apps get the panel too** (owner, 2026-12-19): egui and GPUI
+  libraries beside the web package, slice 09.
 - **Sign-in is a device code** (the CLI shows a code; you approve it on
   themespace.app), Better Auth's `deviceAuthorization` plus `bearer`, both in
   the installed 1.7.15. It works with or without AuthYard; the owner has
@@ -91,6 +96,7 @@ Rejected:
 
 | Concept | Owner |
 | --- | --- |
+| The theme format and colour maths | `web/lib/theme.ts`; the Rust crate must match its fixtures |
 | Theme files for an app | `web/lib/exporters.ts` via the CLI's `cli/src/apps.ts` plans |
 | What was applied where, and how to undo it | the CLI's state records (`cli/src/apply.ts`, under `$XDG_STATE_HOME/themespace`) |
 | Which apps follow which theme | the same state records (slice 07 adds a field, not a new store) |

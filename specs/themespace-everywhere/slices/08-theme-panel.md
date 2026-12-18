@@ -20,7 +20,7 @@ starts. What's agreed so far (2026-12-18):
   `@better-auth/oauth-provider@1.7.15`, which matches the installed Better
   Auth; its latest needs 1.7.30, outside AuthYard's connector range).
 - **Variable mapping** presets for shadcn, Tailwind, Radix and plain `--ts-*`.
-- **Web first.** Native platforms share the JSON format, not the UI.
+- **Web only here.** Native Rust apps get their own panels (slice 09).
 - **Home:** the owner considered a GitHub org. `themespace` is taken there
   (since 2014); `themespace-app` was free. The npm names `themespace`,
   `@themespace/core` and `@themespace/panel` were unused. Recommended: one

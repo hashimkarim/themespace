@@ -11,7 +11,12 @@ import { previewStyle } from "@/lib/preview-targets";
 import { type Appearance, type Theme } from "@/lib/theme";
 import { useSitePreferences } from "../site-preferences";
 
-type PreviewTheme = { mode: Appearance; style: CSSProperties; motion: number };
+type PreviewTheme = {
+  mode: Appearance;
+  style: CSSProperties;
+  motion: number;
+  glass: boolean;
+};
 const PreviewThemeContext = createContext<PreviewTheme | null>(null);
 
 /** The preview uses the same semantic variables as the downloaded shadcn CSS. */
@@ -35,6 +40,7 @@ export function ShadcnThemeScope({
         "--default-transition-duration": "var(--ts-motion)",
       } as CSSProperties,
       motion: settings.motion === "reduced" ? 0 : theme.style.motion,
+      glass: theme.style.glass < 100,
     }),
     [theme, mode, settings.motion],
   );
@@ -44,6 +50,7 @@ export function ShadcnThemeScope({
         className={`shadcn-preview-scope ${mode}`}
         data-theme={mode}
         data-motion={value.motion === 0 ? "off" : "on"}
+        data-glass={value.glass || undefined}
         style={value.style}
       >
         {children}
@@ -61,6 +68,7 @@ export function PreviewPortalScope({ children }: { children: ReactNode }) {
       className={`shadcn-preview-scope shadcn-preview-portal ${theme.mode}`}
       data-theme={theme.mode}
       data-motion={theme.motion === 0 ? "off" : "on"}
+      data-glass={theme.glass || undefined}
       style={{ ...theme.style, display: "contents" }}
     >
       {children}

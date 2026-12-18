@@ -8,12 +8,12 @@ current.
 
 ## Next Agent Prompt
 
-**Status (2026-12-18):** spec written, nothing built. The theme format already
+**Status (2026-12-18):** slice 01 done on branch `feat/cli-pick-apps` (not pushed). The theme format already
 has contrast, glass and code size on the local branch `feat/theme-controls`
 (see `docs/theme-format.md`); this feature builds on it but doesn't need it
 merged first.
 
-**Pick up at slice 01.** hashstack has replied (slice 06): its first step needs only slices 02 and 05. Work on a branch, one slice at a time; each slice
+**Pick up at slice 02 or 03** (independent). hashstack has replied (slice 06): its first step needs only slices 02 and 05. Work on a branch, one slice at a time; each slice
 leaves something runnable and its tests green before the next starts.
 
 **Warnings:**
@@ -24,7 +24,7 @@ leaves something runnable and its tests green before the next starts.
 - The CLI's tests run in throwaway homes. Never point them at the real home.
 
 **TODO**
-- [ ] 01 The CLI only themes the apps you pick — `slices/01-pick-apps.md`
+- [x] 01 The CLI only themes the apps you pick — `slices/01-pick-apps.md`
 - [ ] 02 The CLI can be installed from npm — `slices/02-publish-cli.md`
 - [ ] 03 The CLI signs in with a code — `slices/03-device-sign-in.md`
 - [ ] 04 Your saved themes as a palette library — `slices/04-palette-library.md`

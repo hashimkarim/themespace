@@ -2,23 +2,30 @@ import { readFile, rm } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { parseTheme, presets, slugify, type Theme } from "../../web/lib/theme";
 import { apps, type App, type Mode } from "./apps";
-import { applyPlan, modeFor, realSystem, undo } from "./apply";
+import { applied, applyPlan, modeFor, realSystem, undo, type Undone } from "./apply";
+import { chooseApps, readPick } from "./choose";
 
 declare const __VERSION__: string;
-const help = `Put a ThemeSpace theme on your apps.
+const help = `Put a ThemeSpace theme on the apps you pick.
 
-  themespace apply <theme>   Theme the apps you have
-  themespace undo            Take the last theme back
-  themespace list            Themes you can apply
-  themespace apps            Apps it can theme, and which you have
+  themespace apply <theme> --app <names>   Theme these apps
+  themespace apply <theme>                 Pick the apps from a list
+  themespace apply <theme> --all           Theme every app it finds here
+  themespace undo --app <name>             Take an app's last theme back
+  themespace undo                          Take the last apply back
+  themespace status                        Which theme each app wears
+  themespace list                          Themes you can apply
+  themespace apps                          Apps it can theme, and which you have
 
 <theme> is a starter's name, a .theme.json file, or a published theme's name
 or link from themespace.app.
 
   --app <names>     Only these apps, separated by commas
+  --all             Every app it can theme that's here
   --mode <mode>     light, dark, or system (the default, when a theme has both)
   --dry-run         Show what would change, and change nothing
-  --yes             Change them without asking
+  --yes             Change them without asking (needs --app or --all)
+  --json            Machine-readable output (with --dry-run or --yes)
   --server <url>    Another ThemeSpace
 
 Files you've edited since are never overwritten by undo.`;
@@ -76,25 +83,32 @@ async function find(name: string, server: string): Promise<Theme> {
     throw new Problem(`There's no theme called "${name}". Try: themespace list`);
   return found.theme;
 }
-async function confirm(question: string): Promise<boolean> {
-  if (!process.stdin.isTTY) return false;
+async function ask(question: string): Promise<string> {
   const { createInterface } = await import("node:readline/promises");
   const line = createInterface({ input: process.stdin, output: process.stdout });
   try {
-    return /^(y|yes)$/i.test((await line.question(`${question} [y/N] `)).trim());
+    return await line.question(question);
   } finally {
     line.close();
   }
 }
+async function confirm(question: string): Promise<boolean> {
+  if (!process.stdin.isTTY) return false;
+  return /^(y|yes)$/i.test((await ask(`${question} [y/N] `)).trim());
+}
+const nameOf = (id: string) => apps.find((a) => a.id === id)?.name ?? id;
+const print = (value: unknown) => say(JSON.stringify(value, null, 2));
 
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
       app: { type: "string" },
+      all: { type: "boolean" },
       mode: { type: "string" },
       "dry-run": { type: "boolean" },
       yes: { type: "boolean", short: "y" },
+      json: { type: "boolean" },
       server: { type: "string" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
@@ -104,18 +118,44 @@ async function main() {
   if (values.version) return say(__VERSION__);
   if (values.help || !command) return say(help);
   const server = values.server ?? "https://themespace.app";
+  const json = !!values.json;
+  // Nobody is there to answer a question, so it must already be answered.
+  if (json && (command === "apply" || command === "undo") && !values["dry-run"] && !values.yes)
+    throw new Problem("--json needs --dry-run or --yes.");
   const system = await realSystem();
   try {
-    const only = values.app?.split(",").map((n) => n.trim());
+    const only = values.app?.split(",").map((n) => n.trim()).filter(Boolean);
     const unknown = only?.find((n) => !apps.some((a) => a.id === n));
     if (unknown)
       throw new Problem(
         `It can't theme "${unknown}". It knows: ${apps.map((a) => a.id).join(", ")}.`,
       );
     if (command === "apps") {
-      for (const app of apps)
+      const list = await Promise.all(
+        apps.map(async (app) => ({ id: app.id, name: app.name, found: await app.found(system) })),
+      );
+      if (json) return print(list);
+      for (const app of list) say(`${app.found ? "✓" : " "} ${app.id.padEnd(10)} ${app.name}`);
+    } else if (command === "status") {
+      const wearing = await applied(system);
+      const list = await Promise.all(
+        apps.map(async (app) => ({
+          id: app.id,
+          name: app.name,
+          found: await app.found(system),
+          ...(wearing.get(app.id) ?? {}),
+        })),
+      );
+      if (json) return print(list);
+      for (const app of list)
         say(
-          `${(await app.found(system)) ? "✓" : " "} ${app.id.padEnd(10)} ${app.name}`,
+          `${app.found ? "✓" : " "} ${app.id.padEnd(10)} ${
+            "theme" in app && app.theme
+              ? `${app.theme}${app.mode ? ` (${app.mode})` : ""}`
+              : app.found
+                ? "its own theme"
+                : "not here"
+          }`,
         );
     } else if (command === "list") {
       for (const theme of presets) say(`${theme.id.padEnd(16)} ${theme.name}`);
@@ -128,27 +168,55 @@ async function main() {
       }
     } else if (command === "undo") {
       if (only && only.length > 1)
-        throw new Problem("Undo one app at a time, or all of the last theme.");
+        throw new Problem("Undo one app at a time, or all of the last apply.");
+      const dry = !!values["dry-run"];
+      const preview = await undo(system, only?.[0], true);
+      if (json && dry) return print(undoJson(preview));
+      if (!preview.length) return say("Nothing to undo.");
+      if (dry) {
+        showUndo(preview);
+        return say("\nNothing was changed.");
+      }
+      if (!values.yes && process.stdin.isTTY) {
+        showUndo(preview);
+        if (!(await confirm("\nTake it back?"))) throw new Problem("Nothing was changed.");
+      }
       const done = await undo(system, only?.[0]);
-      if (!done.length) return say("Nothing to undo.");
+      if (json) return print(undoJson(done));
       for (const { app, theme, kept } of done) {
-        say(`${apps.find((a) => a.id === app)?.name ?? app}: took back ${theme}.`);
+        say(`${nameOf(app)}: took back ${theme}.`);
         for (const path of kept) say(`  Left ${path}: you've changed it since.`);
       }
     } else if (command === "apply") {
-      if (rest.length !== 1) throw new Problem("Say which theme: themespace apply nord");
+      if (rest.length !== 1) throw new Problem("Say which theme: themespace apply nord --app ghostty");
       const theme = await find(rest[0], server);
       if (values.mode && !["light", "dark", "system"].includes(values.mode))
         throw new Problem("--mode is light, dark, or system.");
       const mode = modeFor(theme, values.mode as Mode | undefined);
-      const here: App[] = [];
-      for (const app of apps)
-        if (only ? only.includes(app.id) : await app.found(system)) {
-          if (!(await app.found(system)))
-            throw new Problem(`${app.name} isn't installed here.`);
-          here.push(app);
-        }
-      if (!here.length) throw new Problem("None of the apps it can theme are here.");
+      const found: string[] = [];
+      for (const app of apps) if (await app.found(system)) found.push(app.id);
+      const choice = chooseApps({
+        found,
+        named: only,
+        all: values.all,
+        yes: values.yes,
+        canAsk: !json && !!process.stdin.isTTY,
+      });
+      if ("refuse" in choice) throw new Problem(choice.refuse);
+      let chosen: string[];
+      if ("ask" in choice) {
+        if (!found.length) throw new Problem("None of the apps it can theme are here.");
+        found.forEach((id, i) => say(`  ${i + 1}. ${nameOf(id)}`));
+        const picked = readPick(
+          await ask(`\nWhich apps get ${theme.name}? Numbers like 1,3, or "all": `),
+          found,
+        );
+        if (picked === null) throw new Problem("Nothing was changed: that isn't one of the numbers.");
+        if (!picked.length) throw new Problem("Nothing was changed.");
+        chosen = picked;
+      } else chosen = choice.apps;
+      if (!chosen.length) throw new Problem("None of the apps it can theme are here.");
+      const here = apps.filter((a) => chosen.includes(a.id));
       const plans = await Promise.all(
         here.map(async (app) => {
           try {
@@ -159,50 +227,98 @@ async function main() {
         }),
       );
       const ready = plans.filter((p) => p.plan);
-      const show = async () => {
+      // What a person sees; the program a file is handed to is ours alone.
+      const changes = await Promise.all(
+        plans.flatMap(({ app, plan }) =>
+          (plan?.changes ?? [])
+            .filter((c) => !c.path.startsWith(system.temporary))
+            .map(async (c) => ({
+              app: app.id,
+              path: c.path,
+              action: (await system.exists(c.path)) ? "change" : "create",
+              summary: c.why,
+            })),
+        ),
+      );
+      if (json && values["dry-run"])
+        return print({
+          theme: theme.name,
+          mode,
+          changes,
+          runs: plans.flatMap(({ app, plan }) =>
+            (plan?.after ?? []).map((c) => ({ app: app.id, why: c.why })),
+          ),
+          problems: plans.flatMap(({ app, error }) =>
+            error ? [{ app: app.id, message: error.message }] : [],
+          ),
+        });
+      const show = () => {
         for (const { app, plan, error } of plans) {
           say(app.name);
           if (error) say(`  Can't: ${error.message}`);
-          for (const { path } of plan?.changes ?? [])
-            if (!path.startsWith(system.temporary))
-              say(`  ${(await system.exists(path)) ? "change" : "create"} ${path}`);
-          for (const { run } of plan?.after ?? [])
-            say(
-              `  run    ${[run[0].split(/[\\/]/).at(-1), ...run.slice(1).map((a) => (a.startsWith(system.temporary) ? a.slice(system.temporary.length + 1) : a))].join(" ")}`,
-            );
+          for (const c of changes.filter((c) => c.app === app.id))
+            say(`  ${c.action.padEnd(6)} ${c.path}\n         ${c.summary}`);
+          for (const { why } of plan?.after ?? []) say(`  run    to ${why}`);
         }
       };
       if (values["dry-run"]) {
-        await show();
+        show();
         return say("\nNothing was changed.");
       }
       if (!values.yes) {
-        await show();
+        show();
         if (!(await confirm(`\nApply ${theme.name}?`)))
           throw new Problem(
             process.stdin.isTTY ? "Nothing was changed." : "Add --yes to apply it.",
           );
       }
       let failed = plans.length - ready.length;
+      const outcome: { app: string; ok: boolean; message?: string; note?: string }[] = [];
       for (const { app, plan, error } of plans) {
         if (error) {
-          say(`✗ ${app.name}: ${error.message}`);
+          outcome.push({ app: app.id, ok: false, message: error.message });
+          if (!json) say(`✗ ${app.name}: ${error.message}`);
           continue;
         }
         try {
-          await applyPlan(system, app, theme, plan!);
-          say(`✓ ${app.name}${plan!.note ? `. ${plan!.note}` : ""}`);
+          await applyPlan(system, app, theme, mode, plan!);
+          outcome.push({ app: app.id, ok: true, note: plan!.note });
+          if (!json) say(`✓ ${app.name}${plan!.note ? `. ${plan!.note}` : ""}`);
         } catch (cause) {
           failed++;
-          say(`✗ ${app.name}: ${(cause as Error).message}`);
+          outcome.push({ app: app.id, ok: false, message: (cause as Error).message });
+          if (!json) say(`✗ ${app.name}: ${(cause as Error).message}`);
         }
       }
-      say(`\nTake it back with: themespace undo`);
+      if (json) print({ theme: theme.name, mode, apps: outcome });
+      else
+        say(
+          `\nTake it back with: themespace undo${here.length === 1 ? ` --app ${here[0].id}` : ""}`,
+        );
       if (failed) process.exitCode = 1;
     } else throw new Problem(`There's no "${command}". Try: themespace --help`);
   } finally {
     await rm(system.temporary, { recursive: true, force: true });
   }
+}
+function showUndo(steps: Undone[]) {
+  for (const step of steps) {
+    say(`${nameOf(step.app)}: take back ${step.theme}`);
+    for (const path of step.restored) say(`  restore ${path}`);
+    for (const path of step.removed) say(`  remove  ${path}`);
+    for (const path of step.kept) say(`  leave   ${path} (you've changed it since)`);
+    for (const why of step.runs) say(`  run     to ${why}`);
+  }
+}
+function undoJson(steps: Undone[]) {
+  return {
+    changes: steps.flatMap((step) => [
+      ...step.restored.map((path) => ({ app: step.app, path, action: "restore", summary: `Put back what was there before ${step.theme}` })),
+      ...step.removed.map((path) => ({ app: step.app, path, action: "remove", summary: `Remove this file, added for ${step.theme}` })),
+      ...step.kept.map((path) => ({ app: step.app, path, action: "keep", summary: "Changed since, so it's left alone" })),
+    ]),
+    runs: steps.flatMap((step) => step.runs.map((why) => ({ app: step.app, why }))),
+  };
 }
 main().catch((error: Error) => {
   process.stderr.write(`${error.message}\n`);

@@ -4,14 +4,21 @@ Put a ThemeSpace theme on your apps with one command, and take it back with
 another.
 
 ```sh
-themespace apply nord            # every app it finds
-themespace apply nord --app bat  # just one
-themespace apply mine.theme.json --mode dark
-themespace apply nord --dry-run  # show, change nothing
-themespace undo
+themespace apply nord --app ghostty,bat   # just these
+themespace apply nord                     # pick from the apps it finds
+themespace apply nord --all               # every app it finds
+themespace apply mine.theme.json --app zed --mode dark
+themespace apply nord --app bat --dry-run # show, change nothing
+themespace status                         # which theme each app wears
+themespace undo --app bat                 # take bat's last theme back
+themespace undo                           # take the last apply back
 ```
 
 ## Principles
+
+**Only the apps you pick.** With no app named it lists what it found and you
+choose; nothing is picked to start with. Every app takes `--all`, and `--yes`
+never widens the choice: without `--app` or `--all` it's refused.
 
 **It asks first.** Apply lists every file it would create or change and every
 program it would run, then waits for a yes.
@@ -29,6 +36,23 @@ Ghostty, VS Code, bat, and tmux load the theme themselves. Zed has no headless
 mode, so its settings and theme file are checked instead.
 
 **The same exports.** Themes come from the generator the website uses.
+
+## For programs
+
+`--json` prints JSON instead of text, for tools such as hashstack that show
+the plan themselves. Nobody is there to answer, so `apply` and `undo` take it
+only with `--dry-run` or `--yes`.
+
+- `apps --json`: `[{ id, name, found }]`
+- `status --json`: `[{ id, name, found, theme?, mode?, at? }]`
+- `apply … --dry-run --json`:
+  `{ theme, mode, changes: [{ app, path, action, summary }], runs: [{ app, why }], problems: [{ app, message }] }`,
+  with one change per file and `action` `"create"` or `"change"`.
+- `apply … --yes --json`: `{ theme, mode, apps: [{ app, ok, message?, note? }] }`
+- `undo … --dry-run --json`: `{ changes: [...], runs: [...] }`, with
+  `action` `"restore"`, `"remove"` or `"keep"` (changed since, left alone).
+
+These shapes are tested; changing one is a breaking change.
 
 ## Develop
 

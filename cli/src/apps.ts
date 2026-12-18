@@ -6,7 +6,8 @@ import { setJson } from "./jsonc";
 
 /** A mode, or both with the system choosing between them. */
 export type Mode = Appearance | "system";
-export type Change = { path: string; content: string | Uint8Array };
+/** `why` is one line saying what the change does, shown before applying. */
+export type Change = { path: string; content: string | Uint8Array; why: string };
 export type Command = { run: string[]; why: string };
 export type Plan = {
   changes: Change[];
@@ -85,6 +86,7 @@ const ghostty: App = {
         ...files.map((f) => ({
           path: join(dir, "themes", f.path),
           content: f.content,
+          why: `Add the ${theme.name} theme`,
         })),
         {
           path,
@@ -93,6 +95,7 @@ const ghostty: App = {
             /^\s*theme\s*=/,
             `theme = ${value}`,
           ),
+          why: `Set theme = ${value}`,
         },
       ],
       note: "Reload it with Ctrl+Shift+, (or Cmd+Shift+, on macOS).",
@@ -126,8 +129,16 @@ const zed: App = {
         : `${theme.name} ${mode}`;
     return {
       changes: [
-        { path: join(dir, "themes", family.path), content: family.content },
-        { path, content: setJson(await s.read(path), { theme: value }) },
+        {
+          path: join(dir, "themes", family.path),
+          content: family.content,
+          why: `Add the ${theme.name} themes`,
+        },
+        {
+          path,
+          content: setJson(await s.read(path), { theme: value }),
+          why: `Set "theme" to ${theme.name}`,
+        },
       ],
     };
   },
@@ -198,8 +209,9 @@ const vscode: App = {
                   "workbench.colorTheme": `${theme.name} ${mode}`,
                 },
           ),
+          why: `Set the colour theme to ${theme.name}`,
         },
-        { path: pack, content: vsix(theme) },
+        { path: pack, content: vsix(theme), why: "Package the theme" },
       ],
       after: [
         {
@@ -242,9 +254,13 @@ const bat: App = {
       changes: [
         ...modesOf(mode).map((m) => {
           const f = file(theme, "bat", m, ".tmTheme");
-          return { path: join(dir, "themes", f.path), content: f.content };
+          return {
+            path: join(dir, "themes", f.path),
+            content: f.content,
+            why: `Add the ${theme.name} ${m} theme`,
+          };
         }),
-        { path, content: text },
+        { path, content: text, why: `Set --theme to ${theme.name}` },
       ],
       after: [{ run, why: "read the theme" }],
       undo: [{ run, why: "forget the theme" }],
@@ -273,7 +289,7 @@ const tmux: App = {
       throw new Error(`tmux can't load a theme from ${themed}.`);
     return {
       changes: [
-        { path: themed, content: f.content },
+        { path: themed, content: f.content, why: `Add the ${theme.name} theme` },
         {
           path,
           content: setLine(
@@ -281,6 +297,7 @@ const tmux: App = {
             /^\s*source-file\b.*# ThemeSpace$/,
             `source-file "${themed}" # ThemeSpace`,
           ),
+          why: `Load the ${theme.name} theme`,
         },
       ],
       note: `Reload it with: tmux source-file ${path}`,

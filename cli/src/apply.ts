@@ -53,6 +53,8 @@ type Saved = { path: string; before: string | null; after: string };
 type Record_ = {
   app: string;
   theme: string;
+  /** Missing in records from before it was kept. */
+  mode?: Mode;
   at: string;
   files: Saved[];
   undo: Command[];
@@ -119,6 +121,7 @@ export async function applyPlan(
   s: System,
   app: App,
   theme: Theme,
+  mode: Mode,
   plan: Plan,
 ): Promise<void> {
   const files: Saved[] = [];
@@ -134,6 +137,7 @@ export async function applyPlan(
   const record: Record_ = {
     app: app.id,
     theme: theme.name,
+    mode,
     at: new Date().toISOString(),
     files,
     undo: plan.undo ?? [],
@@ -162,14 +166,12 @@ async function giveBack({ path, before }: Saved) {
   else await write(path, before);
 }
 
-export type Undone = { app: string; theme: string; kept: string[] };
-/** Take back the last theme, or an app's last one. Files edited since are left alone. */
-export async function undo(s: System, only?: string): Promise<Undone[]> {
+async function records(s: System) {
   const names = (await readdir(history(s)).catch(() => []))
     .filter((n) => n.endsWith(".json"))
     .sort()
     .reverse();
-  const records = await Promise.all(
+  return Promise.all(
     names.map(async (name) => ({
       name,
       record: JSON.parse(
@@ -177,7 +179,43 @@ export async function undo(s: System, only?: string): Promise<Undone[]> {
       ) as Record_,
     })),
   );
-  const mine = records.filter(({ record }) => !only || record.app === only);
+}
+
+export type Wearing = { theme: string; mode?: Mode; at: string };
+/** The theme each app was last given, newest first. */
+export async function applied(s: System): Promise<Map<string, Wearing>> {
+  const wearing = new Map<string, Wearing>();
+  for (const { record } of await records(s))
+    if (!wearing.has(record.app))
+      wearing.set(record.app, {
+        theme: record.theme,
+        mode: record.mode,
+        at: record.at,
+      });
+  return wearing;
+}
+
+export type Undone = {
+  app: string;
+  theme: string;
+  /** Put back as it was, or removed because it didn't exist before. */
+  restored: string[];
+  removed: string[];
+  /** Changed since, so left alone. */
+  kept: string[];
+  runs: string[];
+};
+/**
+ * Take back the last theme, or an app's last one. Files edited since are left
+ * alone. With `dry`, only says what it would do.
+ */
+export async function undo(
+  s: System,
+  only?: string,
+  dry = false,
+): Promise<Undone[]> {
+  const all = await records(s);
+  const mine = all.filter(({ record }) => !only || record.app === only);
   const last = mine[0]?.record;
   if (!last) return [];
   // One `apply` is one step, however many apps it touched.
@@ -194,12 +232,21 @@ export async function undo(s: System, only?: string): Promise<Undone[]> {
   }
   const results: Undone[] = [];
   for (const { name, record } of step) {
-    const kept: string[] = [];
+    const result: Undone = {
+      app: record.app,
+      theme: record.theme,
+      restored: [],
+      removed: [],
+      kept: [],
+      runs: [],
+    };
     for (const saved of [...record.files].reverse())
-      if ((await s.read(saved.path)) === saved.after) await giveBack(saved);
-      else if (await s.exists(saved.path)) kept.push(saved.path);
+      if ((await s.read(saved.path)) === saved.after) {
+        (saved.before === null ? result.removed : result.restored).push(saved.path);
+        if (!dry) await giveBack(saved);
+      } else if (await s.exists(saved.path)) result.kept.push(saved.path);
     // An earlier theme of the same name is still using what this would remove.
-    const shared = records.some(
+    const shared = all.some(
       (other) =>
         other.name !== name &&
         !step.includes(other) &&
@@ -207,9 +254,12 @@ export async function undo(s: System, only?: string): Promise<Undone[]> {
         other.record.theme === record.theme,
     );
     if (!shared || record.app !== "vscode")
-      for (const command of record.undo) await run(command, s.env);
-    await rm(join(history(s), name), { force: true });
-    results.push({ app: record.app, theme: record.theme, kept });
+      for (const command of record.undo) {
+        result.runs.push(command.why);
+        if (!dry) await run(command, s.env);
+      }
+    if (!dry) await rm(join(history(s), name), { force: true });
+    results.push(result);
   }
   return results;
 }

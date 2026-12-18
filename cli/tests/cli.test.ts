@@ -91,11 +91,11 @@ test("a dry run changes nothing, and without a yes neither does apply", async ()
   const h = await home(["ghostty", "bat", "tmux", "code", "zed"]);
   await h.put(".config/ghostty/config.ghostty", "font-size = 12\n");
   const before = await snapshot(h.dir);
-  const dry = await h.run("apply", "nord", "--dry-run");
+  const dry = await h.run("apply", "nord", "--all", "--dry-run");
   assert.equal(dry.code, 0, dry.stderr);
   assert.match(dry.stdout, /Ghostty\n.*create .*nord-light/s);
   assert.match(dry.stdout, /Nothing was changed/);
-  assert.equal((await h.run("apply", "nord")).code, 1);
+  assert.match((await h.run("apply", "nord", "--app", "bat")).stderr, /Add --yes/);
   assert.deepEqual(await snapshot(h.dir), before);
   await h.done();
 });
@@ -256,5 +256,77 @@ test("themes come from files too; bad ones and unknown names are refused", async
   assert.match((await h.run("apply", "nope", "--yes")).stderr, /Couldn't reach/);
   assert.match((await h.run("apply", "nord", "--app", "emacs")).stderr, /can't theme "emacs"/);
   assert.match((await h.run("apps")).stdout, /✓ zed/);
+  await h.done();
+});
+
+test("apply only touches the apps named: no app named, or --yes alone, changes nothing", async () => {
+  const h = await home(["bat", "tmux"]);
+  const before = await snapshot(h.dir);
+  const bare = await h.run("apply", "nord");
+  assert.equal(bare.code, 1);
+  assert.match(bare.stderr, /Say which apps/);
+  const yes = await h.run("apply", "nord", "--yes");
+  assert.equal(yes.code, 1);
+  assert.match(yes.stderr, /--yes needs the apps named/);
+  assert.match((await h.run("apply", "nord", "--app", "bat", "--all", "--yes")).stderr, /not both/);
+  assert.deepEqual(await snapshot(h.dir), before);
+
+  assert.equal((await h.run("apply", "nord", "--app", "bat", "--mode", "dark", "--yes")).code, 0);
+  assert.match(await h.read(".config/bat/config"), /nord-dark/);
+  await assert.rejects(h.read(".config/tmux/tmux.conf"), "tmux wasn't named");
+
+  // --all means every app found here, and no others.
+  const found = (JSON.parse((await h.run("apps", "--json")).stdout) as { id: string; found: boolean }[])
+    .filter((a) => a.found)
+    .map((a) => a.id);
+  assert.ok(found.includes("bat") && found.includes("tmux"));
+  const all = JSON.parse((await h.run("apply", "dracula", "--all", "--mode", "dark", "--dry-run", "--json")).stdout) as { changes: { app: string }[] };
+  assert.deepEqual([...new Set(all.changes.map((c) => c.app))].sort(), found.sort());
+  await h.done();
+});
+
+test("status says which theme each app wears", async () => {
+  const h = await home(["bat", "tmux"]);
+  await h.run("apply", "nord", "--app", "bat", "--mode", "dark", "--yes");
+  const { stdout } = await h.run("status");
+  assert.match(stdout, /✓ bat\s+Nord \(dark\)/);
+  assert.match(stdout, /✓ tmux\s+its own theme/);
+  const json = JSON.parse((await h.run("status", "--json")).stdout) as { id: string; found: boolean; theme?: string; mode?: string; at?: string }[];
+  const bat = json.find((a) => a.id === "bat")!;
+  assert.ok(bat.at && !Number.isNaN(Date.parse(bat.at)));
+  assert.deepEqual(bat, { id: "bat", name: "bat", found: true, theme: "Nord", mode: "dark", at: bat.at });
+  assert.equal(json.find((a) => a.id === "tmux")!.theme, undefined);
+  await h.done();
+});
+
+test("the --json dry runs list one entry per file, for hashstack's previews", async () => {
+  const h = await home(["bat", "tmux"]);
+  const before = await snapshot(h.dir);
+  assert.match((await h.run("apply", "nord", "--app", "bat", "--json")).stderr, /--json needs --dry-run or --yes/);
+  const dry = JSON.parse((await h.run("apply", "nord", "--app", "bat", "--mode", "dark", "--dry-run", "--json")).stdout) as {
+    theme: string; mode: string; changes: { app: string; path: string; action: string; summary: string }[]; runs: { app: string; why: string }[]; problems: unknown[];
+  };
+  assert.equal(dry.theme, "Nord");
+  assert.equal(dry.mode, "dark");
+  assert.deepEqual(dry.changes.map((c) => [c.app, c.path.slice(h.dir.length), c.action]), [
+    ["bat", "/.config/bat/themes/nord-dark.tmTheme", "create"],
+    ["bat", "/.config/bat/config", "create"],
+  ]);
+  for (const c of dry.changes) assert.ok(c.summary.length > 5 && !c.summary.includes("\n"), c.summary);
+  assert.deepEqual(dry.runs, [{ app: "bat", why: "read the theme" }]);
+  assert.deepEqual(dry.problems, []);
+  assert.deepEqual(await snapshot(h.dir), before);
+
+  const applied = JSON.parse((await h.run("apply", "nord", "--app", "bat", "--mode", "dark", "--yes", "--json")).stdout) as { apps: { app: string; ok: boolean }[] };
+  assert.deepEqual(applied.apps.map((a) => [a.app, a.ok]), [["bat", true]]);
+
+  const undoDry = JSON.parse((await h.run("undo", "--app", "bat", "--dry-run", "--json")).stdout) as { changes: { app: string; path: string; action: string }[]; runs: unknown[] };
+  assert.deepEqual(undoDry.changes.map((c) => [c.app, c.path.slice(h.dir.length), c.action]).sort(), [
+    ["bat", "/.config/bat/config", "remove"],
+    ["bat", "/.config/bat/themes/nord-dark.tmTheme", "remove"],
+  ]);
+  assert.match(await h.read(".config/bat/config"), /nord-dark/, "a dry undo changes nothing");
+  assert.equal((await h.run("undo", "--app", "bat", "--yes")).code, 0);
+  assert.deepEqual(await snapshot(h.dir), before);
   await h.done();
 });

@@ -20,7 +20,7 @@ pub use color::Color;
 pub use colors::Colors;
 pub use controls::{CONTROLS, Control, StyleChanges};
 pub use draft::{Draft, ROLES, Role};
-pub use library::{Tab, read_code};
+pub use library::{Tab, read_code, show_code};
 pub use settings::{Added, Mode, Settings};
 
 /// Why a theme file was refused, in words for the person who chose it.

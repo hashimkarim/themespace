@@ -1,7 +1,7 @@
 "use client";
 import { useState, type MouseEvent } from "react";
 import { Copy, Globe2, Link2, LoaderCircle, Lock } from "lucide-react";
-import type { Access, Sharing } from "@/lib/codes";
+import { showCode, type Access, type Sharing } from "@/lib/codes";
 import type { Theme } from "@/lib/theme";
 
 export const accessNames: Record<Access, string> = {
@@ -114,12 +114,12 @@ export function ShareTheme({
           {sharing && (
             <div className="share-code">
               <div>
-                <span className="theme-code">{sharing.code}</span>
+                <span className="theme-code">{showCode(sharing.code)}</span>
                 <small>{opensFor[sharing.access]}</small>
               </div>
               <button
                 className="secondary-button"
-                onClick={() => onCopy(sharing.code)}
+                onClick={() => onCopy(showCode(sharing.code))}
               >
                 <Copy size={14} />
                 Copy code

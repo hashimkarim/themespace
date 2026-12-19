@@ -21,7 +21,8 @@ use gpui_kit::{
 #[cfg(feature = "online")]
 use themespace::online::{self, Found};
 use themespace::{
-    Appearance, CONTROLS, Color, Control, Draft, Mode, ROLES, Role, Settings, Tab, Theme, read_code,
+    Appearance, CONTROLS, Color, Control, Draft, Mode, ROLES, Role, Settings, Tab, Theme,
+    read_code, show_code,
 };
 
 use crate::{
@@ -338,7 +339,7 @@ impl AppearancePanel {
                 Err(error) => error.to_string(),
             }
         } else {
-            "That isn't a theme code or a theme's JSON. Codes are five letters without vowels, like SHJLK."
+            "That isn't a theme code or a theme's JSON. Codes are 5 or 8 letters without vowels, like SHJLK or KQMX-HTZR."
                 .to_owned()
         };
         self.message = Some(Message::Problem(problem.into()));
@@ -391,7 +392,7 @@ impl AppearancePanel {
     }
 
     fn unknown(&mut self, code: &str, cx: &mut Context<Self>) {
-        let text = format!("This app has no theme with the code {code}.");
+        let text = format!("This app has no theme with the code {}.", show_code(code));
         self.message = Some(Message::Problem(text.into()));
         cx.notify();
     }
@@ -605,7 +606,7 @@ impl AppearancePanel {
     fn menu(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let panel = cx.weak_entity();
         let own = settings(cx).added().iter().any(|a| a.theme.id == theme.id);
-        let code = settings(cx).code(&theme.id).map(str::to_owned);
+        let code = settings(cx).code(&theme.id).map(show_code);
         let shown = theme.clone();
         let menu = Button::new(SharedString::from(format!("theme-{}-menu", theme.id)))
             .icon(picture::dots())
@@ -1096,7 +1097,7 @@ fn copy(panel: &WeakEntity<AppearancePanel>, theme: &Theme, window: &mut Window,
 }
 
 fn copy_code(panel: &WeakEntity<AppearancePanel>, theme: &Theme, _: &mut Window, cx: &mut App) {
-    if let Some(code) = settings(cx).code(&theme.id).map(str::to_owned) {
+    if let Some(code) = settings(cx).code(&theme.id).map(show_code) {
         let text = format!("Copied {code}, the code for {}.", theme.name);
         cx.write_to_clipboard(ClipboardItem::new_string(code));
         tell(panel, text, cx);

@@ -167,7 +167,7 @@ fn a_code_or_json_adds_a_theme_and_a_wrong_one_is_explained(cx: &mut TestAppCont
         app.click("Add", cx);
         assert!(app.shows(then, cx), "never saw {then:?}");
     };
-    let wrong = "That isn't a theme code or a theme's JSON. Codes are five letters without vowels, like SHJLK.";
+    let wrong = "That isn't a theme code or a theme's JSON. Codes are 5 or 8 letters without vowels, like SHJLK or KQMX-HTZR.";
     add("hello", wrong, cx);
     app.click("Mine", cx);
     assert!(!app.shows(wrong, cx), "it was about the other tab");
@@ -293,7 +293,7 @@ mod online {
         let mut theme = shipped("nord").clone();
         theme.id = "shared".to_owned();
         theme.name = "Shared one".to_owned();
-        let entry = format!(r#"{{"code":"BBBBC","theme":{}}}"#, theme.to_json());
+        let entry = format!(r#"{{"code":"BBBBBBBC","theme":{}}}"#, theme.to_json());
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         let answering = thread::spawn(move || {
@@ -335,7 +335,7 @@ mod online {
         cx.update(|cx| {
             let settings = settings(cx);
             assert!(settings.uses("shared", Dark) && !settings.uses("shared", Light));
-            assert_eq!(settings.code("shared"), Some("BBBBC"));
+            assert_eq!(settings.code("shared"), Some("BBBBBBBC"));
         });
         app.click("Search themes", cx);
         // Two letters, one question: it waits for typing to rest.
@@ -349,15 +349,17 @@ mod online {
 
     #[gpui_kit::test]
     fn a_code_is_looked_up_and_a_missing_one_explained(cx: &mut TestAppContext) {
-        let (address, answering) =
-            server(&[("/api/codes/BBBBD", false), ("/api/codes/BBBBC", true)]);
+        let (address, answering) = server(&[
+            ("/api/codes/BBBBBBBD", false),
+            ("/api/codes/BBBBBBBC", true),
+        ]);
         let app = open(Mode::Dark, cx);
         connect(&app, address, cx);
         app.click("Add theme", cx);
-        app.fill("Code", "BBBBD", cx);
+        app.fill("Code", "BBBB-BBBD", cx);
         app.press("enter", cx);
-        assert!(app.shows("No theme has the code BBBBD, or it's private.", cx));
-        app.fill("Code", "bbb-bc", cx);
+        assert!(app.shows("No theme has the code BBBB-BBBD, or it's private.", cx));
+        app.fill("Code", "bbbb-bbbc", cx);
         app.click("Add", cx);
         assert!(app.shows("Now using Shared one.", cx));
         cx.update(|cx| assert!(settings(cx).uses("shared", Light)));

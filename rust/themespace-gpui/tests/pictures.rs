@@ -144,7 +144,7 @@ mod linux {
         theme.name = "Shared one".to_owned();
         theme.author = "Ada".to_owned();
         let body = format!(
-            r#"{{"themes":[{{"code":"BBBBC","theme":{}}}]}}"#,
+            r#"{{"themes":[{{"code":"BBBBBBBC","theme":{}}}]}}"#,
             theme.to_json()
         );
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

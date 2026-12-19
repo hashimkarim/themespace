@@ -291,9 +291,9 @@ try {
     "Explore lists the newest version",
   );
   const listed = entries[0];
-  assert.match(listed.code, /^[B-DF-HJ-NP-TV-Z]{5}$/);
+  assert.match(listed.code, /^[B-DF-HJ-NP-TV-Z]{8}$/);
   // A code opens the theme, for anyone as it's public, however it's typed.
-  const spaced = `${listed.code.slice(0, 2)}-${listed.code.slice(2)}`;
+  const spaced = `${listed.code.slice(0, 4)}-${listed.code.slice(4)}`;
   response = await fetch(origin + "/api/codes/" + spaced.toLowerCase());
   assert.deepEqual(await json(response), {
     code: listed.code,

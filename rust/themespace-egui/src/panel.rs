@@ -3,7 +3,7 @@ use egui::{
     Stroke, StrokeKind, TextEdit, TextStyle, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use themespace::{
-    Appearance, CONTROLS, Color, Draft, Mode, ROLES, Settings, Tab, Theme, read_code,
+    Appearance, CONTROLS, Color, Draft, Mode, ROLES, Settings, Tab, Theme, read_code, show_code,
 };
 
 use crate::picture::{self, CIRCLE};
@@ -376,6 +376,7 @@ impl AppearancePanel {
                 }
             }
             Act::CopyCode(code) => {
+                let code = show_code(&code);
                 ui.ctx().copy_text(code.clone());
                 self.message = Some(Message::Done(format!(
                     "Copied {code}, the code for {}.",
@@ -568,7 +569,7 @@ impl AppearancePanel {
                 }
             } else {
                 Message::Problem(
-                    "That isn't a theme code or a theme's JSON. Codes are five letters without vowels, like SHJLK.".to_owned(),
+                    "That isn't a theme code or a theme's JSON. Codes are 5 or 8 letters without vowels, like SHJLK or KQMX-HTZR.".to_owned(),
                 )
             });
             return;
@@ -589,7 +590,8 @@ impl AppearancePanel {
         }
         let _ = ui;
         self.message = Some(Message::Problem(format!(
-            "This app has no theme with the code {code}."
+            "This app has no theme with the code {}.",
+            show_code(&code)
         )));
     }
 
@@ -839,7 +841,9 @@ fn card_menu(ui: &mut Ui, settings: &Settings, theme: &Theme) -> Option<Act> {
             act = Some(Act::Copy);
         }
         if let Some(code) = settings.code(&theme.id)
-            && ui.button(format!("Copy code {code}")).clicked()
+            && ui
+                .button(format!("Copy code {}", show_code(code)))
+                .clicked()
         {
             act = Some(Act::CopyCode(code.to_owned()));
         }

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::{Error, Theme, read_code};
+use crate::{Error, Theme, read_code, show_code};
 
 /// Where themes come from unless an app says otherwise.
 pub const SERVER: &str = "https://themespace.app";
@@ -24,7 +24,8 @@ pub fn by_code(server: &str, code: &str) -> Result<Found, Error> {
     match get(server, &format!("/api/codes/{code}"), &[])? {
         Some(answer) => found(&answer).ok_or_else(unreadable),
         None => Err(Error(format!(
-            "No theme has the code {code}, or it's private."
+            "No theme has the code {}, or it's private.",
+            show_code(&code)
         ))),
     }
 }

@@ -1,6 +1,6 @@
 # 10 Theme codes, and a theme library in the panels
 
-**Unlocks:** adding a theme takes five letters instead of a page of JSON, and
+**Unlocks:** adding a theme takes a short code instead of a page of JSON, and
 the Rust panels offer hundreds of themes laid out like T3 Code's theme
 settings. Asked for on 2026-12-19: "try to HEAVILY take inspo from T3 code's
 UI", "an import hash", "a MASSIVE assortment of themes … show like 6ish
@@ -9,10 +9,11 @@ like all … mine. explore etc".
 
 ## Codes
 
-- Five letters from `BCDFGHJKLMNPQRSTVWXYZ`: no digits and no vowels, so
-  nothing looks alike and no words appear. 21⁵ is about 4 million. Case,
-  spaces and dashes are ignored on input. Readers accept 5 to 8 letters, so
-  codes can grow.
+- Letters from `BCDFGHJKLMNPQRSTVWXYZ`: no digits and no vowels, so nothing
+  looks alike and no words appear. Shipped themes have 5 letters (`SHJLK`).
+  People's themes have 8, shown and copied with a dash that isn't counted
+  (`KQMX-HTZR`). Case, spaces and dashes are ignored on input; the API,
+  storage and links leave the dash out. Readers accept 5 to 8 letters.
 - **A code names a theme; sharing decides who it opens for.** Asked for on
   2026-12-19: "code shouldnt let u see it. sometimes u want to use a code for
   urself". Every theme saved to an account has a code, and keeps it through
@@ -31,9 +32,10 @@ like all … mine. explore etc".
   stay there; the page says so.
 - A private code and a code nobody has get the same answer, so codes can't be
   used to find out what exists.
-- "Anyone with the code" isn't a secret: four million codes can be tried.
-  Wrong codes are limited to 30 a minute from one address, and the page never
-  calls this setting private.
+- "Anyone with the code" isn't a secret: people pass codes on. Guessing one is
+  slow, though. 8 letters make about 38 billion codes, and wrong ones are
+  limited to 30 a minute from one address: with 10,000 themes shared, one
+  address finds one about every 3 months. 5 letters would take 14 minutes.
 - These codes are random, so a code says nothing about a private theme.
 - Explore lists the newest version of each public theme, since one code stands
   for them all. Links to older versions keep working while it's public.

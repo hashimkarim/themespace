@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canonical, codeFor, readCode } from "../lib/codes";
+import {
+  canonical,
+  codeFor,
+  randomCode,
+  readCode,
+  showCode,
+} from "../lib/codes";
 import { catalogFrom, type Scheme } from "../lib/catalog-source";
 import { shipped, shippedCodes } from "../lib/shipped-codes";
 import { contrast, parseTheme, presets } from "../lib/theme";
@@ -8,9 +14,18 @@ import { contrast, parseTheme, presets } from "../lib/theme";
 test("codes are read however someone types them", () => {
   assert.equal(readCode("SHJLK"), "SHJLK");
   assert.equal(readCode(" shj-lk "), "SHJLK");
-  assert.equal(readCode("SHJLKBCD"), "SHJLKBCD", "codes may grow");
+  assert.equal(readCode("kqmx-htzr"), "KQMXHTZR", "the dash isn't counted");
   for (const text of ["", "SHJL", "SHJLKBCDF", "SHAJL", "SHJ1K", "SHJ.K"])
     assert.equal(readCode(text), null, text);
+});
+
+test("people's codes have 8 letters and a dash, shipped ones 5", async () => {
+  const code = randomCode();
+  assert.match(showCode(code), /^[B-DF-HJ-NP-TV-Z]{4}-[B-DF-HJ-NP-TV-Z]{4}$/);
+  assert.equal(readCode(showCode(code)), code);
+  const shippedCode = await codeFor(canonical(presets[0]));
+  assert.equal(shippedCode.length, 5);
+  assert.equal(showCode(shippedCode), shippedCode);
 });
 
 test("the same theme has the same code, and an edited one another", async () => {

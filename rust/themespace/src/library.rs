@@ -25,6 +25,15 @@ pub fn read_code(text: &str) -> Option<String> {
     ((5..=8).contains(&code.len()) && code.chars().all(|c| LETTERS.contains(c))).then_some(code)
 }
 
+/// A code as people see and copy it: `KQMX-HTZR`. Shipped themes' shorter codes
+/// have no dash.
+pub fn show_code(code: &str) -> String {
+    match code.split_at_checked(4) {
+        Some((start, end)) if code.len() == 8 => format!("{start}-{end}"),
+        _ => code.to_owned(),
+    }
+}
+
 /// Every theme, and how many of them are ThemeSpace's own starters.
 static SHIPPED: LazyLock<(Vec<Theme>, usize)> = LazyLock::new(|| {
     let read = |text| serde_json::from_str::<Vec<Theme>>(text).expect("generated file");

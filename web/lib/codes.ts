@@ -1,11 +1,13 @@
 import { parseTheme, type Theme } from "./theme";
 
 /**
- * Theme codes: five letters that name a theme. What they promise is in
+ * Theme codes: a few letters that name a theme. What they promise is in
  * specs/themespace-everywhere/slices/10-codes-and-library.md.
  */
 const letters = "BCDFGHJKLMNPQRSTVWXYZ";
-const length = 5;
+/** People's codes are longer, so one can't be found by guessing. */
+const shippedLength = 5,
+  personalLength = 8;
 
 /** A code as someone typed it, or null when it can't be one. */
 export function readCode(text: string): string | null {
@@ -16,6 +18,12 @@ export function readCode(text: string): string | null {
     ? code
     : null;
 }
+
+/** A code as people see and copy it: `KQMX-HTZR`. Short ones have no dash. */
+export const showCode = (code: string) =>
+  code.length === personalLength
+    ? `${code.slice(0, 4)}-${code.slice(4)}`
+    : code;
 
 /** Who can open a theme with its code: its owner, anyone, or anyone and Explore. */
 export const accesses = ["private", "code", "public"] as const;
@@ -30,7 +38,7 @@ export type Sharing = {
 /** A code for a person's theme. It says nothing about the theme. */
 export function randomCode(): string {
   let code = "";
-  while (code.length < length) {
+  while (code.length < personalLength) {
     const [byte] = crypto.getRandomValues(new Uint8Array(1));
     // Past the last whole run of letters, some would be likelier than others.
     if (byte < 252) code += letters[byte % letters.length];
@@ -54,7 +62,7 @@ export async function codeFor(body: string, attempt = 0): Promise<string> {
     .slice(0, 16)
     .reduce((n, b) => n * BigInt(256) + BigInt(b), BigInt(0));
   let code = "";
-  for (let i = 0; i < length; i++) {
+  for (let i = 0; i < shippedLength; i++) {
     code += letters[Number(rest % BigInt(letters.length))];
     rest /= BigInt(letters.length);
   }

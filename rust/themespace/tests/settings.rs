@@ -1,6 +1,6 @@
 use themespace::{
     Appearance::{Dark, Light},
-    CONTROLS, Color, Mode, ROLES, Settings, Tab, Theme, preview, read_code,
+    CONTROLS, Color, Mode, ROLES, Settings, Tab, Theme, preview, read_code, show_code,
 };
 
 fn nord() -> Theme {
@@ -159,6 +159,9 @@ fn codes_are_read_however_someone_types_them() {
     for text in ["SHJLK", " shj-lk ", "https://themespace.app/themes/SHJLK/"] {
         assert_eq!(read_code(text).as_deref(), Some("SHJLK"), "{text}");
     }
+    assert_eq!(read_code("kqmx-htzr").as_deref(), Some("KQMXHTZR"));
+    assert_eq!(show_code("KQMXHTZR"), "KQMX-HTZR");
+    assert_eq!(show_code("SHJLK"), "SHJLK");
     for text in ["", "SHJL", "SHJLKBCDF", "SHAJL", "SHJ1K", "{}", "https://"] {
         assert_eq!(read_code(text), None, "{text}");
     }

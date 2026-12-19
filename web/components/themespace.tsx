@@ -95,7 +95,13 @@ import {
 } from "@/lib/color-tools";
 import { importNativeTheme } from "@/lib/importers";
 import type { PublishedTheme } from "@/lib/store";
-import { canonical, codeFor, readCode, type Access } from "@/lib/codes";
+import {
+  canonical,
+  codeFor,
+  readCode,
+  showCode,
+  type Access,
+} from "@/lib/codes";
 import {
   attachFonts,
   fontRoleLabels,
@@ -269,11 +275,12 @@ function CodeButton({
     <button
       className="secondary-button"
       disabled={!code}
-      onClick={() => code && onCopy(code)}
+      onClick={() => code && onCopy(showCode(code))}
       title="Paste it into an app's theme settings, or after themespace apply"
     >
       <Copy size={14} />
-      Copy code <span className="theme-code">{code ?? "·····"}</span>
+      Copy code{" "}
+      <span className="theme-code">{code ? showCode(code) : "·····"}</span>
     </button>
   );
 }
@@ -2019,7 +2026,7 @@ export function ThemeSpace({
                   onClick={() => void openCode(queryCode)}
                 >
                   Open the theme with code{" "}
-                  <span className="theme-code">{queryCode}</span>
+                  <span className="theme-code">{showCode(queryCode)}</span>
                   <ArrowRight size={14} />
                 </button>
               )}
@@ -2052,7 +2059,9 @@ export function ThemeSpace({
                         <span className="small muted">
                           {accessNames[sharing.access]}
                           {sharing.changed && " · changes not shared"} ·{" "}
-                          <span className="theme-code">{sharing.code}</span>
+                          <span className="theme-code">
+                            {showCode(sharing.code)}
+                          </span>
                         </span>
                       )}
                       <button

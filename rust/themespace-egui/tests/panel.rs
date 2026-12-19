@@ -162,7 +162,7 @@ fn a_code_or_json_adds_a_theme_and_a_wrong_one_is_explained() {
     };
     add(&mut h, "hello");
     h.get_by_label(
-        "That isn't a theme code or a theme's JSON. Codes are five letters without vowels, like SHJLK.",
+        "That isn't a theme code or a theme's JSON. Codes are 5 or 8 letters without vowels, like SHJLK or KQMX-HTZR.",
     );
     click(&mut h, "Mine");
     assert!(h.query_by_label_contains("isn't a theme code").is_none());
@@ -239,7 +239,7 @@ mod online {
         theme.id = "shared".to_owned();
         theme.name = "Shared one".to_owned();
         theme.author = "Ada".to_owned();
-        let entry = format!(r#"{{"code":"BBBBC","theme":{}}}"#, theme.to_json());
+        let entry = format!(r#"{{"code":"BBBBBBBC","theme":{}}}"#, theme.to_json());
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         let asked = Arc::new(Mutex::new(Vec::new()));
@@ -252,7 +252,7 @@ mod online {
                 while !lines.next().unwrap().unwrap().is_empty() {}
                 let path = first.split(' ').nth(1).unwrap().to_owned();
                 let (status, body) = match path.as_str() {
-                    "/api/codes/BBBBC" => (200, entry.clone()),
+                    "/api/codes/BBBBBBBC" => (200, entry.clone()),
                     "/api/themes" => (200, format!(r#"{{"themes":[{entry}]}}"#)),
                     path if path.starts_with("/api/themes?") => {
                         (200, r#"{"themes":[]}"#.to_owned())
@@ -301,7 +301,7 @@ mod online {
         press(&mut h, "Use Shared one for dark");
         let settings = &h.state().settings;
         assert!(settings.uses("shared", Dark) && !settings.uses("shared", Light));
-        assert_eq!(settings.code("shared"), Some("BBBBC"));
+        assert_eq!(settings.code("shared"), Some("BBBBBBBC"));
         h.get_by_label("Search themes").focus();
         h.run_steps(2);
         h.event(egui::Event::Text("zz".to_owned()));
@@ -326,12 +326,15 @@ mod online {
             press(&mut h, "Add");
             wait_for(&mut h, then);
         };
-        add("BBBBD", "No theme has the code BBBBD, or it's private.");
-        add("bbb-bc", "Now using Shared one.");
+        add(
+            "BBBB-BBBD",
+            "No theme has the code BBBB-BBBD, or it's private.",
+        );
+        add("bbbb-bbbc", "Now using Shared one.");
         assert!(h.state().settings.uses("shared", Light));
         assert_eq!(
             *asked.lock().unwrap(),
-            ["/api/codes/BBBBD", "/api/codes/BBBBC"]
+            ["/api/codes/BBBBBBBD", "/api/codes/BBBBBBBC"]
         );
     }
 

@@ -41,8 +41,8 @@ CSS copy, and JSON export so you can refine and publish them here.
 Explore includes six starter palettes plus actual published snapshots. Themes
 can be searched, filtered, opened, and remixed. Guest drafts persist in browser
 local storage by default; a setting limits them to the current tab. Signing in
-enables a private saved draft, saved themes and sharing. A saved theme has a
-five-letter code and is private until you open it to anyone with the code or
+enables a private saved draft, saved themes and sharing. A saved theme has an
+eight-letter code and is private until you open it to anyone with the code or
 publish it on Explore; you can make it private again. Published versions never
 change.
 

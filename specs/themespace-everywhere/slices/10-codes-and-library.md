@@ -65,8 +65,10 @@ scheme with a light and a dark version becomes one theme. Schemes ThemeSpace
 already ships are left out, and so are ones whose text can't reach 4.5:1 on
 their own background. Each keeps its author.
 
-Today only the Rust libraries and codes use it. The website's Explore page
-still shows starters and published themes.
+The website's Explore page lists it after the starters and published themes
+(asked for on 2026-12-19), 24 themes at a time, and loads it only there. A
+catalogue theme's page is `/themes/preset-<theme ID>`, like a starter's. These
+themes name no tools, so the site offers the starters' tools for them.
 
 ## The panels (egui and GPUI, same behaviour)
 

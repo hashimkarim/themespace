@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { ThemeSpace } from "@/components/themespace";
-import { presets } from "@/lib/theme";
+import { shipped } from "@/lib/shipped-codes";
 import { getAccountUser } from "@/lib/auth";
 import { readCode } from "@/lib/codes";
 import { ApiError, database } from "@/lib/store";
@@ -14,7 +14,7 @@ import {
 } from "@/lib/theme-codes";
 export const dynamic = "force-dynamic";
 async function findEntry(id: string) {
-  const preset = presets.find((t) => `preset-${t.id}` === id);
+  const preset = shipped.find((t) => `preset-${t.id}` === id);
   if (preset)
     return {
       id,

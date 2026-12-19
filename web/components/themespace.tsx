@@ -177,12 +177,23 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     throw new Error(data.error || "Something went wrong. Please try again.");
   return data as T;
 }
-const presetEntries: Entry[] = presets.map((theme) => ({
+const shippedEntry = (theme: Theme): Entry => ({
   id: `preset-${theme.id}`,
   theme,
   version: 1,
   preset: true,
-}));
+});
+const presetEntries = presets.map(shippedEntry);
+/** The catalogue, fetched only when someone looks for themes. */
+const catalogEntries = async () =>
+  ((await import("@/data/catalog.json")).default as unknown as Theme[]).map(
+    shippedEntry,
+  );
+/** A theme that names no tools gets the starters' ones. */
+const withTools = (theme: Theme): Theme =>
+  theme.targets.length ? theme : { ...theme, targets: presets[0].targets };
+/** How many themes Explore adds at a time. */
+const pageSize = 24;
 const roleLabel = (s: string) =>
   s
     .replace(/([A-Z])/g, " $1")
@@ -387,7 +398,8 @@ export function ThemeSpace({
   const [query, setQuery] = useState(""),
     [category, setCategory] = useState("All"),
     [modeFilter, setModeFilter] = useState("All appearances"),
-    [targetFilter, setTargetFilter] = useState("All integrations");
+    [targetFilter, setTargetFilter] = useState("All integrations"),
+    [paged, setPaged] = useState({ filters: "", shown: pageSize });
   const [exportOpen, setExportOpen] = useState(false),
     // "draft" follows the Studio; a theme is one picked elsewhere.
     [shareTarget, setShareTarget] = useState<Theme | "draft">();
@@ -469,19 +481,23 @@ export function ThemeSpace({
     );
   };
   const refreshCatalog = useCallback(async () => {
-    try {
-      const data = await request<{ themes: PublishedTheme[] }>("/api/themes");
-      setEntries([...presetEntries, ...data.themes]);
-      setCatalogError("");
-    } catch (error) {
+    const problem = (error: unknown) =>
       setCatalogError(
-        error instanceof Error
-          ? error.message
-          : "Could not load published themes.",
+        error instanceof Error ? error.message : "Could not load every theme.",
       );
-    } finally {
-      setCatalogLoading(false);
-    }
+    setCatalogError("");
+    const [published, catalog] = await Promise.all([
+      request<{ themes: PublishedTheme[] }>("/api/themes")
+        .then((data): Entry[] => data.themes)
+        .catch(problem),
+      catalogEntries().catch(problem),
+    ]);
+    setEntries((old) => [
+      ...presetEntries,
+      ...(published ?? old.filter((e) => !e.preset)),
+      ...(catalog ?? []),
+    ]);
+    setCatalogLoading(false);
   }, []);
   // ThemeSpace Companion (browser extension): share the live draft so it can
   // preview it on other sites, and accept themes picked up from websites.
@@ -780,7 +796,13 @@ export function ThemeSpace({
             ? request<Omit<Entry, "id" | "version">>(`/api/codes/${id}`).then(
                 (found): Entry => ({ ...found, id, version: 1 }),
               )
-            : request<Entry>(`/api/themes/${encodeURIComponent(id)}`)
+            : id.startsWith("preset-")
+              ? catalogEntries().then((all) => {
+                  const found = all.find((e) => e.id === id);
+                  if (!found) throw new Error("Theme not found.");
+                  return found;
+                })
+              : request<Entry>(`/api/themes/${encodeURIComponent(id)}`)
           )
             .then((entry) => {
               setDetail(entry);
@@ -886,7 +908,7 @@ export function ThemeSpace({
       notify("Your workspace is still opening. Please try again in a moment.");
       return;
     }
-    const next = remixTheme(entry.theme, entry.version);
+    const next = remixTheme(withTools(entry.theme), entry.version);
     next.id = `${slugify(entry.theme.name).slice(0, 48)}-${crypto.randomUUID().slice(0, 8)}`;
     next.parent!.id = entry.id;
     dispatch({ type: "edit", theme: next });
@@ -1016,8 +1038,11 @@ export function ThemeSpace({
       (modeFilter === "All appearances" ||
         e.theme.modes[modeFilter.toLowerCase() as Appearance]) &&
       (targetFilter === "All integrations" ||
-        e.theme.targets.includes(targetFilter)),
+        withTools(e.theme).targets.includes(targetFilter)),
   );
+  // Filtering starts again from the first page.
+  const filters = JSON.stringify([query, modeFilter, targetFilter]),
+    shown = paged.filters === filters ? paged.shown : pageSize;
   const queryCode = readCode(query);
   const filteredTargets = targets.filter(
     (t) =>
@@ -2117,7 +2142,7 @@ export function ThemeSpace({
                 )}
               </div>
               <div className="theme-grid">
-                {filteredEntries.map((entry) => (
+                {filteredEntries.slice(0, shown).map((entry) => (
                   <article key={entry.id} className="theme-card">
                     <button
                       className="theme-card-preview"
@@ -2184,11 +2209,21 @@ export function ThemeSpace({
                           />
                         ))}
                       </div>
-                      <span>{entry.theme.targets.length} integrations</span>
+                      <span>
+                        {withTools(entry.theme).targets.length} integrations
+                      </span>
                     </div>
                   </article>
                 ))}
               </div>
+              {filteredEntries.length > shown && (
+                <button
+                  className="secondary-button show-more"
+                  onClick={() => setPaged({ filters, shown: shown + pageSize })}
+                >
+                  Show more themes
+                </button>
+              )}
               {!filteredEntries.length && !catalogLoading && !queryCode && (
                 <div className="empty-state">
                   <Search />
@@ -2207,8 +2242,15 @@ export function ThemeSpace({
                 </div>
               )}
               <div className="collection-note">
-                Starter palettes are curated references. Published themes appear
-                here as real, versioned snapshots.
+                Built-in themes include the{" "}
+                <a
+                  href="https://github.com/tinted-theming/schemes"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Tinted Theming
+                </a>{" "}
+                collection (MIT), each credited to its author.
               </div>
             </>
           )}
@@ -2530,7 +2572,7 @@ export function ThemeSpace({
                   )}
                   <h2>Ready for your tools</h2>
                   <div className="detail-targets">
-                    {detail.theme.targets.map((id) => {
+                    {withTools(detail.theme).targets.map((id) => {
                       const target = targets.find((t) => t.id === id);
                       return target ? (
                         <span key={id}>
@@ -2542,7 +2584,7 @@ export function ThemeSpace({
                   </div>
                   <button
                     className="primary-button"
-                    onClick={() => openExport(detail.theme)}
+                    onClick={() => openExport(withTools(detail.theme))}
                   >
                     <Download size={14} />
                     Download theme

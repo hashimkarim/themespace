@@ -47,9 +47,9 @@ test("every shipped theme has its own code and ID", async () => {
   const codes = await shippedCodes();
   assert.equal(codes.size, shipped.length);
   assert.equal(new Set(shipped.map((t) => t.id)).size, shipped.length);
-  // The site works a starter's code out without the catalogue.
-  for (const preset of presets)
-    assert.equal(codes.get(await codeFor(canonical(preset))), preset);
+  // The site works out a shipped theme's code from that theme alone.
+  for (const theme of shipped)
+    assert.equal(codes.get(await codeFor(canonical(theme))), theme);
 });
 
 test("catalogue themes are valid, credited and readable", () => {

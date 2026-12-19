@@ -2,6 +2,7 @@
 
 mod config;
 mod panel;
+mod picture;
 
 use std::rc::Rc;
 
@@ -10,7 +11,7 @@ use gpui_kit::{
     component::{Theme as KitTheme, ThemeMode},
     rgb,
 };
-use themespace::{Appearance, Color, Mode, Settings};
+use themespace::{Appearance, Color, Settings};
 
 pub use config::theme_config;
 pub use panel::{AppearancePanel, Changed};
@@ -77,15 +78,14 @@ fn is_dark(appearance: WindowAppearance) -> bool {
 fn set(current: Current, cx: &mut App) {
     let appearance = current.settings.appearance(current.system_is_dark);
     let installed = cx.text_system().all_font_names();
-    let config = |wanted| {
-        let shown = Settings {
-            mode: wanted,
-            ..current.settings.clone()
-        }
-        .appearance(false);
-        Rc::new(theme_config(&current.settings.theme, shown, &installed))
+    let config = |appearance| {
+        Rc::new(theme_config(
+            &current.settings.worn(appearance),
+            appearance,
+            &installed,
+        ))
     };
-    let (light, dark) = (config(Mode::Light), config(Mode::Dark));
+    let (light, dark) = (config(Appearance::Light), config(Appearance::Dark));
     cx.set_global(current);
     KitTheme::update(cx, |kit| {
         kit.light_theme = light;

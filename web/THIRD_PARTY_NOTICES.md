@@ -43,6 +43,17 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## Tinted Theming schemes
+
+`data/catalog.json` holds 425 themes made from the Base16 and Base24 schemes of
+the Tinted Theming collection, commit
+`6f92e2d42f1ecff784a7a7b2e1dc9da00a97b8b6`. `scripts/catalog.ts` does the
+conversion and may move a text colour so it stays readable. Each theme keeps its
+author. The MIT license is in `data/catalog-LICENSE`, and travels with the copy
+in the Rust library.
+
+Source: https://github.com/tinted-theming/schemes
+
 ## Better Auth UI
 
 `components/auth/` and `lib/auth/` use the Better Auth UI shadcn registry,

@@ -65,7 +65,7 @@ enum Page {
         shown: usize,
     },
     Edit {
-        draft: Draft,
+        draft: Box<Draft>,
         appearance: Appearance,
         /// The colour codes being typed.
         hex: [String; ROLES.len()],
@@ -160,7 +160,7 @@ impl AppearancePanel {
             None => draft.theme().default_appearance(),
         };
         self.open(Page::Edit {
-            draft,
+            draft: Box::new(draft),
             appearance,
             hex: Default::default(),
         });
@@ -666,7 +666,7 @@ impl AppearancePanel {
         &mut self,
         ui: &mut Ui,
         settings: &mut Settings,
-        mut draft: Draft,
+        mut draft: Box<Draft>,
         mut appearance: Appearance,
         mut hex: [String; ROLES.len()],
     ) {
@@ -730,7 +730,7 @@ impl AppearancePanel {
         if cancel {
             self.message = None;
         } else if save {
-            match settings.save(draft.clone()) {
+            match settings.save(draft.as_ref().clone()) {
                 Ok(id) => {
                     let name = settings.find(&id).map_or("", |t| &t.name);
                     self.message = Some(Message::Done(format!("Saved {name}.")));

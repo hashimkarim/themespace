@@ -24,12 +24,25 @@ impl App {
 }
 ```
 
-Set `modes`, `themes`, `sliders` or `files` to `false` to leave that part of
+The panel shows six themes and the ones someone added or is using. "Add theme"
+opens the rest: every theme that comes with the library, the person's own, and
+what's published on themespace.app. It also takes a theme's code or its JSON.
+
+Codes and Explore ask themespace.app, and only when someone uses them. Set
+`online` to `false` to turn both off, or build without the crate's `online`
+feature to leave the network code out.
+
+Most themes are from
+[Tinted Theming](https://github.com/tinted-theming/schemes). Include the MIT
+license in the `themespace` crate's `data/catalog-LICENSE` with your app.
+
+Set `modes`, `themes`, `library` or `sliders` to `false` to leave that part of
 the panel out. To theme your own widgets, use
-`settings.colors(ui.visuals().dark_mode)` with `color32`.
+`settings.colors(appearance)` with `color32`.
 
 egui draws only fonts an app has loaded, so a theme's font names are not
-applied: load the files yourself, using the names in `settings.theme.fonts`.
+applied: load the files yourself, using the names in
+`settings.worn(appearance).fonts`.
 "Solid menus" makes menus see-through; egui can't blur what's behind them.
 
 Try it: `cargo run -p themespace-egui --example demo`

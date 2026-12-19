@@ -8,8 +8,14 @@ repository = "https://github.com/hashimkarim/themespace"
 homepage = "https://themespace.app"
 keywords = ["gpui", "gpui-kit", "theme", "dark-mode"]
 
+[features]
+default = ["online"]
+# Theme codes and the Explore tab. Asks themespace.app only when someone uses them.
+online = ["themespace/online"]
+
 [dependencies]
 gpui-kit = { version = "1", default-features = false, features = ["gpui-pre", "component"] }
+image = { version = "0.25", default-features = false }
 serde_json = "1"
 themespace = { version = "0.1.0", path = "../themespace" }
 

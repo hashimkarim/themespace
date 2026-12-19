@@ -67,7 +67,9 @@ export async function codesOf(
   const out: string[] = [];
   for (const [i, { theme, ownerId }] of list.entries())
     out.push(
-      known.get(first[i]) === bodies[i] ? first[i] : await codeOf(theme, ownerId),
+      known.get(first[i]) === bodies[i]
+        ? first[i]
+        : await codeOf(theme, ownerId),
     );
   return out;
 }

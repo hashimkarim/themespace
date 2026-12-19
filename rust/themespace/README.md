@@ -43,4 +43,5 @@ files in `data/` and `tests/fixtures/` are written from it by
 
 Most themes are schemes from
 [Tinted Theming](https://github.com/tinted-theming/schemes), under the MIT
-license in `data/catalog-LICENSE`. Include that license with your app.
+license. The theme pictures follow [T3 Code](https://github.com/pingdotgg/t3code)'s,
+also MIT. Include `THIRD_PARTY_NOTICES.md` with your app.

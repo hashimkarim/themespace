@@ -7,7 +7,16 @@ fn main() {
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use std::{cell::Cell, path::PathBuf, rc::Rc, sync::Arc, time::Duration};
+    use std::{
+        cell::Cell,
+        io::{BufRead as _, BufReader, Write as _},
+        net::TcpListener,
+        path::PathBuf,
+        rc::Rc,
+        sync::Arc,
+        thread,
+        time::Duration,
+    };
 
     use gpui_kit::{
         AnyWindowHandle, AppContext as _, Bounds, Context, Entity, HeadlessAppContext, IntoElement,
@@ -54,6 +63,16 @@ mod linux {
                     let at = at(window.find_by_label(label).bounds());
                     window.drag(at, at, cx);
                 })
+                .unwrap();
+        }
+        fn choose(&mut self, label: &str) {
+            self.click(label);
+            self.settle();
+        }
+        fn fill(&mut self, label: &str, text: &str) {
+            self.choose(label);
+            self.cx
+                .update_window(self.window, |_, window, cx| window.input(text, cx))
                 .unwrap();
             self.settle();
         }
@@ -118,6 +137,32 @@ mod linux {
         picture
     }
 
+    /// Answers one request with one published theme.
+    fn server() -> String {
+        let mut theme = Theme::shipped()[0].clone();
+        theme.id = "shared".to_owned();
+        theme.name = "Shared one".to_owned();
+        theme.author = "Ada".to_owned();
+        let body = format!(
+            r#"{{"themes":[{{"code":"BBBBC","theme":{}}}]}}"#,
+            theme.to_json()
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            while !lines.next().unwrap().unwrap().is_empty() {}
+            write!(
+                stream,
+                "HTTP/1.1 200 x\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+        format!("http://{address}")
+    }
+
     pub fn run() {
         let folder = PathBuf::from(std::env::args().nth(1).expect("a folder"));
         let mut cx = HeadlessAppContext::with_platform(
@@ -130,25 +175,47 @@ mod linux {
         for (name, mode) in [("dark", Mode::Dark), ("light", Mode::Light)] {
             let mut picture = open(cx, folder.clone(), mode);
             picture.save(name);
-            picture.click("More for My blossom");
+            picture.choose("More for My blossom");
             picture.save(&format!("{name}-menu"));
-            picture.click("Edit");
+            picture.choose("Edit");
             picture.save(&format!("{name}-edit"));
             // The swatch is just right of its code.
             picture.click_beside("Accent code", px(22.));
+            picture.settle();
             picture.save(&format!("{name}-color"));
             picture.click_beside("Accent code", px(22.));
-            picture.click("Cancel");
-            picture.click("Add theme");
+            picture.settle();
+            picture.choose("Cancel");
+            picture.choose("Add theme");
             picture.save(&format!("{name}-all"));
-            picture.click("Mine");
+            picture.choose("Mine");
+            picture.fill("Code", "hello");
+            picture.choose("Add");
             picture.save(&format!("{name}-mine"));
             // Nothing listens there.
             picture.panel.update(&mut picture.cx, |panel, _| {
                 panel.server = "http://127.0.0.1:1".to_owned();
             });
-            picture.click("Explore");
+            picture.choose("Explore");
             picture.save(&format!("{name}-explore-failed"));
+            let address = server();
+            picture
+                .panel
+                .update(&mut picture.cx, |panel, _| panel.server = address);
+            // Drawn before the answer is read.
+            picture.click("Try again");
+            picture.save(&format!("{name}-explore-loading"));
+            picture.settle();
+            picture.save(&format!("{name}-explore"));
+            picture.choose("Back");
+            picture.choose("Create theme");
+            picture.save(&format!("{name}-create"));
+            picture.choose("Cancel");
+            picture.choose("More for My blossom");
+            picture.choose("Remove");
+            picture.choose("Add theme");
+            picture.choose("Mine");
+            picture.save(&format!("{name}-mine-empty"));
             cx = picture.cx;
             cx.update_window(picture.window, |_, window, _| window.remove_window())
                 .unwrap();

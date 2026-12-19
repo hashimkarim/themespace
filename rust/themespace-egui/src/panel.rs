@@ -444,6 +444,7 @@ impl AppearancePanel {
                 if ui.selectable_label(tab == other, other.label()).clicked() && tab != other {
                     tab = other;
                     shown = PAGE;
+                    self.message = None;
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -567,7 +568,7 @@ impl AppearancePanel {
                 }
             } else {
                 Message::Problem(
-                    "That isn't a theme code or a theme's JSON. Codes are five letters, like SHJLK.".to_owned(),
+                    "That isn't a theme code or a theme's JSON. Codes are five letters without vowels, like SHJLK.".to_owned(),
                 )
             });
             return;
@@ -783,6 +784,11 @@ fn color_rows(
             swatch.widget_info(|| {
                 WidgetInfo::labeled(Kind::ColorWell, true, format!("{} colour", role.label))
             });
+            // A background's own colour would blend into the page.
+            let edge = Stroke::new(1.0, ui.visuals().weak_text_color());
+            let corner = ui.visuals().widgets.inactive.corner_radius;
+            ui.painter()
+                .rect_stroke(swatch.rect, corner, edge, StrokeKind::Inside);
             let [r, g, b] = rgb;
             let picked = Color { r, g, b };
             if picked != color {

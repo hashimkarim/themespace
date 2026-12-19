@@ -89,3 +89,14 @@ A code made on the site resolves there and in Rust to the same theme.
 - Rust: `cargo test` in both workspaces, with a local server for `online`.
 - Pictures of every state: main, All, Mine empty, Explore with results,
   loading and failing, a bad code, the editor; fresh eyes on them.
+
+## Seen and left
+
+Two reviewing agents looked at every picture. Left as they are:
+
+- Explore's cards have no menu until the theme is added; a click uses it, as on
+  the other tabs.
+- GPUI's colour picker covers the rows below it and wraps one swatch. Both come
+  from gpui-kit.
+- GPUI has no Spacing slider, because gpui-kit has no app-wide spacing.
+- Reset, sliders and hex fields follow each toolkit's own look.

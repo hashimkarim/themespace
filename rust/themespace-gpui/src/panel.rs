@@ -105,7 +105,7 @@ impl EventEmitter<Changed> for AppearancePanel {}
 impl AppearancePanel {
     /// Call [`apply`] before making one.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut subscriptions = Vec::new();
+        let mut subscriptions = vec![cx.on_release(|this, cx| this.circles.clear(cx))];
         let shown = shown(cx);
         let controls = CONTROLS
             .into_iter()
@@ -338,7 +338,7 @@ impl AppearancePanel {
                 Err(error) => error.to_string(),
             }
         } else {
-            "That isn't a theme code or a theme's JSON. Codes are five letters, like SHJLK."
+            "That isn't a theme code or a theme's JSON. Codes are five letters without vowels, like SHJLK."
                 .to_owned()
         };
         self.message = Some(Message::Problem(problem.into()));
@@ -837,6 +837,7 @@ impl AppearancePanel {
                         tab: other,
                         shown: PAGE,
                     };
+                    this.message = None;
                     this.load_explore(false, cx);
                     cx.notify();
                 }))
@@ -879,7 +880,7 @@ impl AppearancePanel {
                             .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
                     )
                     .when(waiting, |d| {
-                        d.child(Spinner::new().small())
+                        d.child(Spinner::new().icon(picture::loader()).small())
                             .child(div().text_sm().child("Looking it up…"))
                     }),
             )
@@ -937,7 +938,7 @@ impl AppearancePanel {
             }
             if self.explore.task.is_some() {
                 return space
-                    .child(Spinner::new())
+                    .child(Spinner::new().icon(picture::loader()))
                     .child("Loading themes from ThemeSpace…");
             }
         }
@@ -1000,9 +1001,16 @@ impl AppearancePanel {
                             .w(px(96.)),
                     )
                     .child(
-                        ColorPicker::new(picker)
-                            .accessibility_label(format!("{} colour", role.label))
-                            .small(),
+                        // A background's own colour would blend into the page.
+                        div()
+                            .border_1()
+                            .border_color(cx.theme().muted_foreground)
+                            .rounded(cx.theme().radius + px(1.))
+                            .child(
+                                ColorPicker::new(picker)
+                                    .accessibility_label(format!("{} colour", role.label))
+                                    .small(),
+                            ),
                     )
             });
         let colors = editor.draft.theme().colors(editor.appearance);

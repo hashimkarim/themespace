@@ -49,8 +49,7 @@ SOFTWARE.
 the Tinted Theming collection, commit
 `6f92e2d42f1ecff784a7a7b2e1dc9da00a97b8b6`. `scripts/catalog.ts` does the
 conversion and may move a text colour so it stays readable. Each theme keeps its
-author. The MIT license is in `data/catalog-LICENSE`, and travels with the copy
-in the Rust library.
+author. The MIT license is in `data/catalog-LICENSE`.
 
 Source: https://github.com/tinted-theming/schemes
 

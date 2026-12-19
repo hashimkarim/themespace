@@ -3,7 +3,10 @@ import { canonical, codeFor } from "./codes";
 import { presets, type Theme } from "./theme";
 
 /** Every theme ThemeSpace ships: the starters, then the catalogue. */
-export const shipped: Theme[] = [...presets, ...(catalog as unknown as Theme[])];
+export const shipped: Theme[] = [
+  ...presets,
+  ...(catalog as unknown as Theme[]),
+];
 
 /** Codes of the shipped themes, which the Rust crate carries too. */
 let codes: Promise<Map<string, Theme>> | undefined;

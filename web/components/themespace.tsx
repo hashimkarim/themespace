@@ -999,7 +999,9 @@ export function ThemeSpace({
       setDetailMode(undefined);
       navigate("theme", { ...found, id: found.code, version: 1, shared: true });
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Couldn't open that code.");
+      notify(
+        error instanceof Error ? error.message : "Couldn't open that code.",
+      );
     }
   }
   async function publish() {
@@ -1699,7 +1701,11 @@ export function ThemeSpace({
                                     ...(control.key === "size" &&
                                     theme.style.codeSize ===
                                       codeSizeFor(theme.style.size)
-                                      ? { codeSize: codeSizeFor(+e.target.value) }
+                                      ? {
+                                          codeSize: codeSizeFor(
+                                            +e.target.value,
+                                          ),
+                                        }
                                       : {}),
                                     [control.key]: +e.target.value,
                                   },
@@ -2459,7 +2465,10 @@ export function ThemeSpace({
                   </p>
                 </div>
                 <div className="detail-actions">
-                  <CodeButton entry={detail} onCopy={(code) => void copy(code)} />
+                  <CodeButton
+                    entry={detail}
+                    onCopy={(code) => void copy(code)}
+                  />
                   <button
                     className="secondary-button"
                     onClick={() => copy(window.location.href)}
@@ -2705,7 +2714,7 @@ export function ThemeSpace({
           open={shareOpen}
           onOpenChange={setShareOpen}
           title="Share this theme."
-          description="Both share the theme as it is now. Later edits stay in your draft."
+          description="Others get the theme as it is now. Later edits stay in your draft."
         >
           <div className="share-choice">
             <h2>With a code</h2>

@@ -29,7 +29,9 @@ export async function codeFor(body: string, attempt = 0): Promise<string> {
     ),
   );
   // Far more bits than the letters need, so no letter is likelier than another.
-  let rest = bytes.slice(0, 16).reduce((n, b) => n * BigInt(256) + BigInt(b), BigInt(0));
+  let rest = bytes
+    .slice(0, 16)
+    .reduce((n, b) => n * BigInt(256) + BigInt(b), BigInt(0));
   let code = "";
   for (let i = 0; i < length; i++) {
     code += letters[Number(rest % BigInt(letters.length))];

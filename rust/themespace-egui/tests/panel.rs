@@ -162,8 +162,10 @@ fn a_code_or_json_adds_a_theme_and_a_wrong_one_is_explained() {
     };
     add(&mut h, "hello");
     h.get_by_label(
-        "That isn't a theme code or a theme's JSON. Codes are five letters, like SHJLK.",
+        "That isn't a theme code or a theme's JSON. Codes are five letters without vowels, like SHJLK.",
     );
+    click(&mut h, "Mine");
+    assert!(h.query_by_label_contains("isn't a theme code").is_none());
     add(&mut h, "{}");
     h.get_by_label("Unsupported theme version. Choose a ThemeSpace version 1 JSON file.");
     assert_eq!(h.state().settings.added(), []);
@@ -384,9 +386,9 @@ fn pictures() {
         save(&mut h, name);
         click(&mut h, "Add theme");
         save(&mut h, &format!("{name}-all"));
+        click(&mut h, "Mine");
         type_in(&mut h, "Code", "hello");
         click(&mut h, "Add");
-        click(&mut h, "Mine");
         save(&mut h, &format!("{name}-mine"));
         click(&mut h, "Back");
         click(&mut h, "Create theme");

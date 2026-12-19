@@ -33,8 +33,9 @@ Codes and Explore ask themespace.app, and only when someone uses them. Set
 feature to leave the network code out.
 
 Most themes are from
-[Tinted Theming](https://github.com/tinted-theming/schemes). Include the MIT
-license in the `themespace` crate's `data/catalog-LICENSE` with your app.
+[Tinted Theming](https://github.com/tinted-theming/schemes), and the layout
+follows [T3 Code](https://github.com/pingdotgg/t3code). Include the `themespace`
+crate's `THIRD_PARTY_NOTICES.md` with your app.
 
 Set `modes`, `themes`, `library` or `sliders` to `false` to leave that part of
 the panel out. To theme your own widgets, use

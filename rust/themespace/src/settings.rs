@@ -93,6 +93,22 @@ impl Settings {
         &self.added
     }
 
+    /// The themes to show before someone looks for more: the featured ones,
+    /// the person's own, and whatever else is in use.
+    pub fn main_list(&self) -> Vec<&Theme> {
+        let mut list: Vec<&Theme> = Theme::featured()
+            .iter()
+            .chain(self.added.iter().map(|a| &a.theme))
+            .collect();
+        for appearance in [Appearance::Light, Appearance::Dark] {
+            let theme = self.theme(appearance);
+            if !list.iter().any(|t| t.id == theme.id) {
+                list.push(theme);
+            }
+        }
+        list
+    }
+
     /// The theme with this ID, shipped or added.
     pub fn find(&self, id: &str) -> Option<&Theme> {
         self.added
@@ -125,18 +141,23 @@ impl Settings {
         }
     }
 
-    /// Keeps a theme and uses it. A newer copy of one added before replaces
+    /// Keeps a theme and uses it. Returns the ID it has here.
+    pub fn add(&mut self, theme: Theme, code: Option<String>) -> String {
+        let id = self.insert(theme, code);
+        self.choose(&id);
+        id
+    }
+
+    /// Keeps a theme without using it. A newer copy of one added before replaces
     /// it; any other with the same ID gets an ID of its own, so adding a theme
     /// never loses one. Returns the ID it has here.
-    pub fn add(&mut self, mut theme: Theme, code: Option<String>) -> String {
+    pub fn insert(&mut self, mut theme: Theme, code: Option<String>) -> String {
         let same = |a: &Theme, b: &Theme| a.name == b.name && a.author == b.author;
         let wanted = theme.id.clone();
         for n in 2.. {
             match self.find(&theme.id) {
                 Some(old) if *old == theme => break,
-                Some(old)
-                    if Theme::shipped_by_id(&theme.id).is_none() && same(old, &theme) =>
-                {
+                Some(old) if Theme::shipped_by_id(&theme.id).is_none() && same(old, &theme) => {
                     break;
                 }
                 Some(_) => theme.id = format!("{wanted}-{n}"),
@@ -147,7 +168,6 @@ impl Settings {
         if Theme::shipped_by_id(&id).is_none() {
             self.keep(Added { theme, code });
         }
-        self.choose(&id);
         id
     }
 

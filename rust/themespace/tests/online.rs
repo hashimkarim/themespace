@@ -50,21 +50,34 @@ fn a_code_brings_its_theme() {
     let refused = || online::by_code(&address, "SHJLK").unwrap_err().to_string();
     assert_eq!(refused(), "No theme has the code SHJLK.");
     assert!(refused().contains("couldn't answer"));
-    assert!(refused().contains("couldn't answer"), "never follows a redirect");
+    assert!(
+        refused().contains("couldn't answer"),
+        "never follows a redirect"
+    );
     assert!(refused().contains("can't read"));
     assert!(online::by_code(&address, "not a code").is_err());
-    assert_eq!(asked.join().unwrap(), ["/api/codes/SHJLK"; 5], "nothing sent for a bad code");
+    assert_eq!(
+        asked.join().unwrap(),
+        ["/api/codes/SHJLK"; 5],
+        "nothing sent for a bad code"
+    );
     assert!(refused().contains("Couldn't reach"));
 }
 
 #[test]
 fn explore_skips_what_it_cannot_read() {
     let nord = &Theme::built_in()[10];
-    let list = format!(r#"{{"themes":[{{"code":"SHJLK","theme":{{}}}},{}]}}"#, entry(nord));
+    let list = format!(
+        r#"{{"themes":[{{"code":"SHJLK","theme":{{}}}},{}]}}"#,
+        entry(nord)
+    );
     let (address, asked) = server(vec![(200, list.clone()), (200, list)]);
     let found = online::explore(&address, "").unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].theme, *nord);
     online::explore(&address, " ros\u{e9} & co ").unwrap();
-    assert_eq!(asked.join().unwrap(), ["/api/themes", "/api/themes?q=ros%C3%A9%20%26%20co"]);
+    assert_eq!(
+        asked.join().unwrap(),
+        ["/api/themes", "/api/themes?q=ros%C3%A9%20%26%20co"]
+    );
 }

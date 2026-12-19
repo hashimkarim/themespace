@@ -30,20 +30,49 @@ macro_rules! role {
 
 /// The colours a theme chooses, in the order to show them.
 pub const ROLES: [Role; 8] = [
-    role!(background, "Background", "elevated", "border", "hover", "selection", "ansi0"),
+    role!(
+        background,
+        "Background",
+        "elevated",
+        "border",
+        "hover",
+        "selection",
+        "ansi0"
+    ),
     role!(surface, "Panels", "input"),
     role!(foreground, "Text", "selectionForeground", "ansi7"),
     role!(muted, "Quiet text", "syntaxComment", "ansi8"),
     role!(
-        accent, "Accent", "accentFill", "accentForeground", "focus", "selection",
-        "syntaxKeyword", "syntaxFunction", "chart1", "ansi4", "ansi12"
+        accent,
+        "Accent",
+        "accentFill",
+        "accentForeground",
+        "focus",
+        "selection",
+        "syntaxKeyword",
+        "syntaxFunction",
+        "chart1",
+        "ansi4",
+        "ansi12"
     ),
     role!(
-        success, "Success", "accent2", "accent2Foreground", "chart2", "ansi2", "ansi10"
+        success,
+        "Success",
+        "accent2",
+        "accent2Foreground",
+        "chart2",
+        "ansi2",
+        "ansi10"
     ),
     role!(
-        warning, "Warning", "accent3", "accent3Foreground", "syntaxString", "chart3",
-        "ansi3", "ansi11"
+        warning,
+        "Warning",
+        "accent3",
+        "accent3Foreground",
+        "syntaxString",
+        "chart3",
+        "ansi3",
+        "ansi11"
     ),
     role!(error, "Error", "chart4", "ansi1", "ansi9"),
 ];

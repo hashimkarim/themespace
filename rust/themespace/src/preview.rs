@@ -3,58 +3,40 @@
 
 use crate::{Appearance, Color, Colors};
 
-/// A round swatch `size` pixels wide, as straight (not premultiplied) RGBA
-/// rows: the background with its accents glowing in from the edges.
-pub fn circle(colors: &Colors, appearance: Appearance, size: usize) -> Vec<u8> {
+/// The colour of a round swatch at a point, where the circle touches 0 and 1:
+/// the background, with the theme's accents glowing in from the edges.
+pub fn circle_at(c: &Colors, appearance: Appearance, x: f64, y: f64) -> Color {
     let dark = appearance == Appearance::Dark;
-    let base = colors.background.mix(
-        if dark {
-            Color::hex(0x09090b)
-        } else {
-            Color::hex(0xffffff)
-        },
-        0.2,
-    );
-    let (main, other, middle) = if dark {
-        ((0.28, 0.78), (0.82, 0.18), 0.62)
+    let (toward, main, other, middle) = if dark {
+        (Color::hex(0x09090b), (0.28, 0.78), (0.82, 0.18), 0.62)
     } else {
-        ((0.72, 0.22), (0.18, 0.82), 0.72)
+        (Color::hex(0xffffff), (0.72, 0.22), (0.18, 0.82), 0.72)
     };
-    let (edge, edge_alpha) = if dark {
-        (Color::hex(0xffffff), 0.14)
+    // 0 at a glow's middle, 1 at the corner farthest from it.
+    let distance =
+        |(cx, cy): (f64, f64)| (x - cx).hypot(y - cy) / cx.max(1.0 - cx).hypot(cy.max(1.0 - cy));
+    let between = |at: f64, (from, a): (f64, f64), (to, b): (f64, f64)| {
+        a + (b - a) * ((at - from) / (to - from)).clamp(0.0, 1.0)
+    };
+    let glow = between(distance(other), (0.0, 0.45), (0.55, 0.0));
+    let near = distance(main);
+    let light = if near < 0.28 {
+        between(near, (0.0, 1.0), (0.28, middle))
     } else {
-        (Color::hex(0x000000), 0.10)
+        between(near, (0.28, middle), (0.58, 0.0))
     };
-    let far = |(x, y): (f64, f64)| x.max(1.0 - x).hypot(y.max(1.0 - y));
-    // Strength at a distance, from stops.
-    let fade = |at: f64, stops: &[(f64, f64)]| {
-        for pair in stops.windows(2) {
-            let ((from, a), (to, b)) = (pair[0], pair[1]);
-            if at <= to {
-                return a + (b - a) * ((at - from) / (to - from)).clamp(0.0, 1.0);
-            }
-        }
-        0.0
-    };
-    let mut out = Vec::with_capacity(size * size * 4);
-    let width = size as f64;
-    let radius = width / 2.0;
-    for row in 0..size {
-        for column in 0..size {
-            let (x, y) = (column as f64 + 0.5, row as f64 + 0.5);
-            let from_middle = (x - radius).hypot(y - radius);
-            let distance =
-                |(cx, cy): (f64, f64)| (x / width - cx).hypot(y / width - cy) / far((cx, cy));
-            let glow = fade(distance(other), &[(0.0, 0.45), (0.55, 0.0)]);
-            let light = fade(distance(main), &[(0.0, 1.0), (0.28, middle), (0.58, 0.0)]);
-            let mut color = base.mix(colors.accent2, glow).mix(colors.accent, light);
-            let line = (from_middle - (radius - 1.5)).clamp(0.0, 1.0);
-            color = color.mix(edge, line * edge_alpha);
-            let inside = (radius - from_middle + 0.5).clamp(0.0, 1.0);
-            out.extend([color.r, color.g, color.b, (inside * 255.0).round() as u8]);
-        }
+    c.background
+        .mix(toward, 0.2)
+        .mix(c.accent2, glow)
+        .mix(c.accent, light)
+}
+
+/// The fine line around a swatch: its colour and strength.
+pub fn circle_edge(appearance: Appearance) -> (Color, f64) {
+    match appearance {
+        Appearance::Dark => (Color::hex(0xffffff), 0.14),
+        Appearance::Light => (Color::hex(0x000000), 0.10),
     }
-    out
 }
 
 /// One rectangle of a [`wireframe`].
@@ -97,14 +79,14 @@ pub fn wireframe(c: &Colors) -> Vec<Block> {
         block([0.03, 0.32, 0.16, 0.07], c.hover, 3.0),
         block([0.03, 0.42, 0.16, 0.07], c.hover, 3.0),
         block([0.48, 0.11, 0.24, 0.09], c.selection, 4.0),
-        line([0.27, 0.28, 0.34, 0.05]),
-        line([0.27, 0.38, 0.26, 0.05]),
+        block([0.27, 0.28, 0.34, 0.045], c.foreground, 2.0),
+        block([0.27, 0.38, 0.26, 0.045], c.muted, 2.0),
         panel([0.26, 0.77, 0.68, 0.15], 4.0),
         line([0.29, 0.825, 0.22, 0.04]),
         block([0.86, 0.80, 0.055, 0.09], c.accent, 4.0),
         panel([0.75, 0.08, 0.20, 0.46], 4.0),
     ];
-    for (row, color) in [c.success, c.accent, c.warning].into_iter().enumerate() {
+    for (row, color) in [c.success, c.warning, c.error].into_iter().enumerate() {
         let top = 0.15 + row as f32 * 0.13;
         out.push(block([0.775, top, 0.022, 0.04], color, 2.0));
         out.push(line([0.815, top, 0.10, 0.04]));

@@ -13,11 +13,14 @@ pub fn color32(c: Color) -> Color32 {
 /// something changed. egui follows the computer's appearance by itself.
 pub fn apply(ctx: &Context, settings: &Settings) {
     for slot in [egui::Theme::Dark, egui::Theme::Light] {
-        // A theme with one appearance uses it for both.
         let appearance = settings.appearance(slot == egui::Theme::Dark);
         // In a fixed mode both slots hold that appearance, so a system change
         // can't show the other one.
-        let style = style_for(&settings.theme, appearance, (*ctx.style_of(slot)).clone());
+        let style = style_for(
+            &settings.worn(appearance),
+            appearance,
+            (*ctx.style_of(slot)).clone(),
+        );
         ctx.set_style_of(slot, style);
     }
     ctx.set_theme(match settings.mode {

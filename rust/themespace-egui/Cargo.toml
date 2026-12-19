@@ -9,6 +9,11 @@ repository = "https://github.com/hashimkarim/themespace"
 homepage = "https://themespace.app"
 keywords = ["egui", "theme", "dark-mode", "gui"]
 
+[features]
+default = ["online"]
+# Theme codes and the Explore tab. Asks themespace.app only when someone uses them.
+online = ["themespace/online"]
+
 [dependencies]
 egui = { version = "0.38", default-features = false }
 themespace = { version = "0.1.0", path = "../themespace" }

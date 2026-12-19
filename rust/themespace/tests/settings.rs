@@ -35,6 +35,15 @@ fn light_and_dark_can_wear_different_themes() {
 }
 
 #[test]
+fn the_main_list_has_the_featured_the_own_and_the_ones_in_use() {
+    let mut settings = Settings::default();
+    settings.add(mine("mine"), None);
+    settings.choose_for("zenburn", Dark);
+    let ids: Vec<&str> = settings.main_list().iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(ids[6..], ["mine", "zenburn"]);
+}
+
+#[test]
 fn the_mode_decides_the_appearance() {
     let mut settings = Settings::default();
     assert_eq!(settings.appearance(true), Dark);
@@ -160,7 +169,11 @@ fn search_looks_at_names_and_authors() {
     let mut settings = Settings::default();
     settings.add(mine("mine"), None);
     let ids = |tab, query| -> Vec<String> {
-        settings.search(tab, query).iter().map(|t| t.id.clone()).collect()
+        settings
+            .search(tab, query)
+            .iter()
+            .map(|t| t.id.clone())
+            .collect()
     };
     assert_eq!(ids(Tab::Mine, ""), ["mine"]);
     assert_eq!(ids(Tab::All, "").len(), Theme::shipped().len() + 1);
@@ -213,7 +226,10 @@ fn colours_that_go_with_an_edited_one_follow_it() {
     let mut settings = Settings::default();
     let theme = Theme::shipped()
         .iter()
-        .find(|t| t.palette(Dark).is_some_and(|p| p.overrides.contains_key("syntaxFunction")))
+        .find(|t| {
+            t.palette(Dark)
+                .is_some_and(|p| p.overrides.contains_key("syntaxFunction"))
+        })
         .unwrap();
     let mut draft = settings.copy(&theme.id).unwrap();
     let accent = ROLES.iter().find(|r| r.label == "Accent").unwrap();
@@ -227,7 +243,11 @@ fn colours_that_go_with_an_edited_one_follow_it() {
 
 #[test]
 fn every_followed_colour_is_a_real_one() {
-    let names: Vec<String> = Settings::default().colors(Dark).iter().map(|(n, _)| n).collect();
+    let names: Vec<String> = Settings::default()
+        .colors(Dark)
+        .iter()
+        .map(|(n, _)| n)
+        .collect();
     for role in ROLES {
         for name in role.follows() {
             assert!(names.iter().any(|n| n == name), "{name}");
@@ -238,17 +258,9 @@ fn every_followed_colour_is_a_real_one() {
 #[test]
 fn pictures_wear_the_theme() {
     let colors = nord().colors(Dark).unwrap();
-    let size = 56;
-    let circle = preview::circle(&colors, Dark, size);
-    assert_eq!(circle.len(), size * size * 4);
-    let at = |x: usize, y: usize| &circle[(y * size + x) * 4..][..4];
-    assert_eq!(at(0, 0)[3], 0, "outside");
-    assert_eq!(at(size / 2, size / 2)[3], 255, "inside");
-    let glow = at((size as f32 * 0.28) as usize, (size as f32 * 0.78) as usize);
-    let accent = colors.accent;
-    for (got, want) in glow.iter().zip([accent.r, accent.g, accent.b]) {
-        assert!(got.abs_diff(want) < 12, "{glow:?} {accent}");
-    }
+    let glow = preview::circle_at(&colors, Dark, 0.28, 0.78);
+    assert_eq!(glow, colors.accent);
+    assert_ne!(preview::circle_at(&colors, Dark, 0.5, 0.2), glow);
     for block in preview::wireframe(&colors) {
         let [x, y, w, h] = block.area;
         assert!(x >= 0.0 && y >= 0.0 && x + w <= 1.001 && y + h <= 1.001);

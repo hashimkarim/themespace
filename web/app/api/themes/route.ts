@@ -3,24 +3,32 @@ import {
   database,
   readTheme,
   requireOwner,
-  toPublished,
 } from "@/lib/store";
+import {
+  publishedColumns,
+  toPublished,
+  type PublishedRow,
+} from "@/lib/theme-codes";
 export const dynamic = "force-dynamic";
-export async function GET() {
+/** The newest published themes; `?q=` looks through names and authors. */
+export async function GET(request: Request) {
   try {
-    const db = await database();
-    const rows = await db
-      .prepare(
-        "SELECT id, body, version, published_at FROM published_themes ORDER BY published_at DESC LIMIT 100",
-      )
-      .all<{
-        id: string;
-        body: string;
-        version: number;
-        published_at: string;
-      }>();
+    const db = await database(),
+      query = new URL(request.url).searchParams.get("q")?.trim().slice(0, 80);
+    const like = `%${(query ?? "").replace(/[\\%_]/g, "\\$&")}%`;
+    const rows = await (
+      query
+        ? db
+            .prepare(
+              `SELECT ${publishedColumns} FROM published_themes WHERE json_extract(body, '$.name') LIKE ? ESCAPE '\\' OR json_extract(body, '$.author') LIKE ? ESCAPE '\\' ORDER BY published_at DESC LIMIT 100`,
+            )
+            .bind(like, like)
+        : db.prepare(
+            `SELECT ${publishedColumns} FROM published_themes ORDER BY published_at DESC LIMIT 100`,
+          )
+    ).all<PublishedRow>();
     return Response.json(
-      { themes: rows.results.map(toPublished) },
+      { themes: await toPublished(rows.results) },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
@@ -36,7 +44,7 @@ export async function POST(request: Request) {
       now = new Date().toISOString();
     const row = await db
       .prepare(
-        "INSERT INTO published_themes (id, owner_id, source_id, body, version, published_at) SELECT ?, ?, ?, ?, COALESCE(MAX(version), 0) + 1, ? FROM published_themes WHERE owner_id = ? AND source_id = ? RETURNING id, body, version, published_at",
+        "INSERT INTO published_themes (id, owner_id, source_id, body, version, published_at) SELECT ?, ?, ?, ?, COALESCE(MAX(version), 0) + 1, ? FROM published_themes WHERE owner_id = ? AND source_id = ? RETURNING id, owner_id, body, version, published_at",
       )
       .bind(
         id,
@@ -47,14 +55,10 @@ export async function POST(request: Request) {
         user.userId,
         theme.id,
       )
-      .first<{
-        id: string;
-        body: string;
-        version: number;
-        published_at: string;
-      }>();
+      .first<PublishedRow>();
     if (!row) throw new Error("Could not publish theme.");
-    return Response.json(toPublished(row), { status: 201 });
+    const [entry] = await toPublished([row]);
+    return Response.json(entry, { status: 201 });
   } catch (error) {
     return apiFailure(error);
   }

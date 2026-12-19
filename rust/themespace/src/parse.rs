@@ -76,7 +76,7 @@ fn number_or(
     number(value, range, name)
 }
 
-fn slugify(text: &str) -> String {
+pub(crate) fn slugify(text: &str) -> String {
     let mut slug = String::new();
     for c in text.to_lowercase().nfkd() {
         if c.is_ascii_lowercase() || c.is_ascii_digit() {

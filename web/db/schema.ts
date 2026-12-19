@@ -123,6 +123,13 @@ export const publishedThemes = sqliteTable(
     ),
   ],
 );
+/** The exact theme each code stands for. A row never changes. */
+export const themeCodes = sqliteTable("theme_codes", {
+  code: text("code").primaryKey(),
+  body: text("body").notNull(),
+  ownerId: text("owner_id").notNull(),
+  createdAt: text("created_at").notNull(),
+});
 /** Private presets a person edits on any of their devices. */
 export const libraryItems = sqliteTable(
   "library_items",

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { readFile, rm } from "node:fs/promises";
 import { parseArgs } from "node:util";
+import { readCode } from "../../web/lib/codes";
 import { parseTheme, presets, slugify, type Theme } from "../../web/lib/theme";
 import { apps, type App, type Mode } from "./apps";
 import { applied, applyPlan, modeFor, realSystem, undo, type Undone } from "./apply";
@@ -22,8 +23,8 @@ const help = `Put a ThemeSpace theme on the apps you pick.
   themespace logout                        Sign out
   themespace whoami                        Whose account this is
 
-<theme> is a starter's name, a .theme.json file, or a published theme's name
-or link from themespace.app.
+<theme> is a code such as SHJLK, a starter's name, a .theme.json file, or a
+published theme's name or link from themespace.app.
 
   --app <names>     Only these apps, separated by commas
   --all             Every app it can theme that's here
@@ -90,6 +91,14 @@ async function find(name: string, server: string): Promise<Theme> {
     key === id || theme.id === slugify(id) || slugify(theme.name) === slugify(id);
   const starter = presets.find((t) => matches(t));
   if (starter) return starter;
+  const code = readCode(id);
+  if (code) {
+    const response = await send(new URL(`/api/codes/${code}`, server));
+    if (response.ok)
+      return parseTheme(((await response.json()) as { theme: unknown }).theme);
+    if (response.status !== 404)
+      throw new Problem(`${new URL(server).host} answered ${response.status}.`);
+  }
   const found = (await published(server)).find(({ id: key, theme }) =>
     matches(theme, key),
   );

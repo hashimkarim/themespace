@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -329,4 +331,31 @@ test("the --json dry runs list one entry per file, for hashstack's previews", as
   assert.equal((await h.run("undo", "--app", "bat", "--yes")).code, 0);
   assert.deepEqual(await snapshot(h.dir), before);
   await h.done();
+});
+
+test("a code applies the theme it stands for", async () => {
+  const h = await home(["bat"]);
+  const asked: string[] = [];
+  const theme = { ...presets.find((p) => p.id === "nord")!, id: "shared", name: "Shared one" };
+  const server = createServer((request, response) => {
+    asked.push(request.url ?? "");
+    const found = request.url === "/api/codes/SHJLK";
+    response.writeHead(found ? 200 : 404, { "Content-Type": "application/json" });
+    response.end(JSON.stringify(found ? { code: "SHJLK", theme } : { themes: [] }));
+  }).listen(0, "127.0.0.1");
+  await new Promise((ready) => server.once("listening", ready));
+  const apply = (code: string) =>
+    exec(
+      process.execPath,
+      [cli, "apply", code, "--app", "bat", "--dry-run", "--server", `http://127.0.0.1:${(server.address() as AddressInfo).port}`],
+      { env: h.env },
+    );
+  try {
+    assert.match((await apply("shj-lk")).stdout, /Shared one/);
+    assert.deepEqual(asked, ["/api/codes/SHJLK"]);
+    await assert.rejects(apply("BBBBB"), /There's no theme called "BBBBB"/);
+  } finally {
+    server.close();
+    await h.done();
+  }
 });

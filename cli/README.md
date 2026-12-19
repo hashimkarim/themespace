@@ -7,6 +7,7 @@ another.
 themespace apply nord --app ghostty,bat   # just these
 themespace apply nord                     # pick from the apps it finds
 themespace apply nord --all               # every app it finds
+themespace apply SHJLK --app bat          # a theme's code, from themespace.app
 themespace apply mine.theme.json --app zed --mode dark
 themespace apply nord --app bat --dry-run # show, change nothing
 themespace status                         # which theme each app wears

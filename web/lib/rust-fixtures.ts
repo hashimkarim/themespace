@@ -6,6 +6,8 @@ import {
   type Appearance,
   type Theme,
 } from "./theme.js";
+import { shippedCodes } from "./shipped-codes";
+import catalog from "../data/catalog.json";
 
 /**
  * What the Rust crate in `rust/themespace` ships and must match. This file
@@ -104,7 +106,7 @@ function parsed(input: unknown) {
   }
 }
 
-export function rustFiles(): Record<string, string> {
+export async function rustFiles(): Promise<Record<string, string>> {
   const colours = presets.flatMap((preset) =>
     contrasts.flatMap((contrast) =>
       (Object.keys(preset.modes) as Appearance[]).map((appearance) => ({
@@ -122,6 +124,15 @@ export function rustFiles(): Record<string, string> {
     "[\n" + items.map((item) => JSON.stringify(item)).join(",\n") + "\n]\n";
   return {
     "data/themes.json": list(presets.map(parseTheme)),
+    "data/catalog.json": list(catalog),
+    "data/codes.json":
+      JSON.stringify(
+        Object.fromEntries(
+          [...(await shippedCodes())].map(([code, theme]) => [code, theme.id]),
+        ),
+        null,
+        1,
+      ) + "\n",
     "data/assigned-fonts.json": JSON.stringify(assignedFonts, null, 1) + "\n",
     "tests/fixtures/colors.json": list(colours),
     "tests/fixtures/parse.json": list(

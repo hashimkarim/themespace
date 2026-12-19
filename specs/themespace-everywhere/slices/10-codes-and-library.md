@@ -64,6 +64,9 @@ Laid out after T3 Code's Appearance settings (MIT):
    until one is moved the theme decides, and afterwards it stays put when the
    theme changes.
 
+A theme with only a light or only a dark version takes that half and leaves
+the other as it was (slice 09 used it for both).
+
 `Settings` therefore holds a light theme, a dark theme, the slider changes and
 the added themes.
 

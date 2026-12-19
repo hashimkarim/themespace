@@ -3,18 +3,25 @@
 mod color;
 mod colors;
 mod controls;
+mod draft;
+mod library;
+#[cfg(feature = "online")]
+pub mod online;
 mod parse;
+pub mod preview;
 mod settings;
 
-use std::{collections::BTreeMap, fmt, sync::LazyLock};
+use std::{collections::BTreeMap, fmt};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser::SerializeMap};
 use serde_json::Value;
 
 pub use color::Color;
 pub use colors::Colors;
-pub use controls::{CONTROLS, Control};
-pub use settings::{Mode, Settings};
+pub use controls::{CONTROLS, Control, StyleChanges};
+pub use draft::{Draft, ROLES, Role};
+pub use library::{Tab, read_code};
+pub use settings::{Added, Mode, Settings};
 
 /// Why a theme file was refused, in words for the person who chose it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -138,14 +145,6 @@ impl Theme {
     /// The theme as a file ThemeSpace can import.
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).expect("a theme is always valid JSON")
-    }
-
-    /// The themes ThemeSpace ships.
-    pub fn built_in() -> &'static [Theme] {
-        static THEMES: LazyLock<Vec<Theme>> = LazyLock::new(|| {
-            serde_json::from_str(include_str!("../data/themes.json")).expect("generated file")
-        });
-        &THEMES
     }
 
     /// The appearance the theme was designed around.

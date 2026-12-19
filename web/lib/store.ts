@@ -8,6 +8,7 @@ export type PublishedTheme = {
   theme: Theme;
   version: number;
   publishedAt: string;
+  code: string;
 };
 let initialization: Promise<unknown> | undefined;
 export async function database() {
@@ -18,6 +19,7 @@ export async function database() {
       "CREATE TABLE IF NOT EXISTS published_themes (id TEXT PRIMARY KEY NOT NULL, owner_id TEXT NOT NULL, source_id TEXT NOT NULL, body TEXT NOT NULL, version INTEGER NOT NULL, published_at TEXT NOT NULL)",
       "CREATE INDEX IF NOT EXISTS idx_themes_published_at ON published_themes(published_at)",
       "CREATE UNIQUE INDEX IF NOT EXISTS idx_themes_owner_source_version ON published_themes(owner_id, source_id, version)",
+      "CREATE TABLE IF NOT EXISTS theme_codes (code TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL, owner_id TEXT NOT NULL, created_at TEXT NOT NULL)",
       "CREATE TABLE IF NOT EXISTS library_items (owner_id TEXT NOT NULL, kind TEXT NOT NULL, item_id TEXT NOT NULL, body TEXT NOT NULL, revision INTEGER NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (owner_id, kind, item_id))",
       "CREATE TABLE IF NOT EXISTS published_fonts (id TEXT PRIMARY KEY NOT NULL, owner_id TEXT NOT NULL, source_id TEXT NOT NULL, body TEXT NOT NULL, version INTEGER NOT NULL, published_at TEXT NOT NULL)",
       "CREATE INDEX IF NOT EXISTS idx_fonts_published_at ON published_fonts(published_at)",
@@ -150,17 +152,4 @@ export function apiFailure(error: unknown) {
     },
     { status: 503 },
   );
-}
-export function toPublished(row: {
-  id: string;
-  body: string;
-  version: number;
-  published_at: string;
-}): PublishedTheme {
-  return {
-    id: row.id,
-    theme: parseTheme(JSON.parse(row.body)),
-    version: row.version,
-    publishedAt: row.published_at,
-  };
 }

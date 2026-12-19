@@ -2,24 +2,33 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { ThemeSpace } from "@/components/themespace";
 import { presets } from "@/lib/theme";
-import { database, toPublished } from "@/lib/store";
+import { database } from "@/lib/store";
+import {
+  codeOf,
+  publishedColumns,
+  themeByCode,
+  toPublished,
+  type PublishedRow,
+} from "@/lib/theme-codes";
 export const dynamic = "force-dynamic";
 async function findEntry(id: string) {
   const preset = presets.find((t) => `preset-${t.id}` === id);
-  if (preset) return { id, theme: preset, version: 1, preset: true };
+  if (preset)
+    return {
+      id,
+      theme: preset,
+      version: 1,
+      preset: true,
+      code: await codeOf(preset, ""),
+    };
   const db = await database();
   const row = await db
-    .prepare(
-      "SELECT id, body, version, published_at FROM published_themes WHERE id = ?",
-    )
+    .prepare(`SELECT ${publishedColumns} FROM published_themes WHERE id = ?`)
     .bind(id)
-    .first<{
-      id: string;
-      body: string;
-      version: number;
-      published_at: string;
-    }>();
-  return row ? toPublished(row) : null;
+    .first<PublishedRow>();
+  if (row) return (await toPublished([row]))[0];
+  const coded = await themeByCode(id);
+  return coded && { ...coded, id: coded.code, version: 1, shared: true };
 }
 export async function generateMetadata({
   params,

@@ -95,6 +95,7 @@ import {
 } from "@/lib/color-tools";
 import { importNativeTheme } from "@/lib/importers";
 import type { PublishedTheme } from "@/lib/store";
+import { canonical, codeFor, readCode } from "@/lib/codes";
 import {
   attachFonts,
   fontRoleLabels,
@@ -125,6 +126,9 @@ type Entry = {
   version: number;
   publishedAt?: string;
   preset?: boolean;
+  code?: string;
+  /** Opened by its code, which doesn't need it to be published. */
+  shared?: boolean;
 };
 type History = { present: Theme; past: Theme[]; future: Theme[] };
 type Action =
@@ -239,6 +243,38 @@ function TargetMark({ target }: { target: Target }) {
     </span>
   );
 }
+/** Copies the theme's code. A starter's is worked out here, the rest arrive with it. */
+function CodeButton({
+  entry,
+  onCopy,
+}: {
+  entry: Entry;
+  onCopy: (text: string) => void;
+}) {
+  const [own, setOwn] = useState<{ id: string; code: string }>();
+  useEffect(() => {
+    if (entry.code) return;
+    let current = true;
+    void codeFor(canonical(entry.theme)).then(
+      (code) => current && setOwn({ id: entry.id, code }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [entry]);
+  const code = entry.code ?? (own?.id === entry.id ? own.code : undefined);
+  return (
+    <button
+      className="secondary-button"
+      disabled={!code}
+      onClick={() => code && onCopy(code)}
+      title="Paste it into an app's theme settings, or after themespace apply"
+    >
+      <Copy size={14} />
+      Copy code <span className="theme-code">{code ?? "·····"}</span>
+    </button>
+  );
+}
 function Modal({
   open,
   onOpenChange,
@@ -345,6 +381,10 @@ export function ThemeSpace({
     [targetFilter, setTargetFilter] = useState("All integrations");
   const [exportOpen, setExportOpen] = useState(false),
     [publishOpen, setPublishOpen] = useState(false),
+    [shareOpen, setShareOpen] = useState(false),
+    [shareCode, setShareCode] = useState<{ body: string; code: string }>(),
+    [shareError, setShareError] = useState(""),
+    [sharing, setSharing] = useState(false),
     [publishing, setPublishing] = useState(false),
     [publishError, setPublishError] = useState("");
   const [exportTheme, setExportTheme] = useState<Theme>(theme);
@@ -734,7 +774,12 @@ export function ThemeSpace({
           setDetail(preset);
           setView("theme");
         } else
-          request<PublishedTheme>(`/api/themes/${encodeURIComponent(id)}`)
+          (readCode(id)
+            ? request<{ code: string; theme: Theme }>(`/api/codes/${id}`).then(
+                (found): Entry => ({ ...found, id, version: 1, shared: true }),
+              )
+            : request<Entry>(`/api/themes/${encodeURIComponent(id)}`)
+          )
             .then((entry) => {
               setDetail(entry);
               setView("theme");
@@ -924,6 +969,39 @@ export function ThemeSpace({
       notify("Clipboard unavailable. Download Source JSON instead.");
     }
   }
+  const draftBody = JSON.stringify(theme);
+  async function makeCode() {
+    setSharing(true);
+    setShareError("");
+    try {
+      const { code } = await request<{ code: string }>("/api/codes", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(user ? { "X-ThemeSpace-Owner": user.id } : {}),
+        },
+        body: draftBody,
+      });
+      setShareCode({ body: draftBody, code });
+    } catch (error) {
+      setShareError(
+        error instanceof Error ? error.message : "Couldn't make a code.",
+      );
+    } finally {
+      setSharing(false);
+    }
+  }
+  async function openCode(code: string) {
+    try {
+      const found = await request<{ code: string; theme: Theme }>(
+        `/api/codes/${code}`,
+      );
+      setDetailMode(undefined);
+      navigate("theme", { ...found, id: found.code, version: 1, shared: true });
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Couldn't open that code.");
+    }
+  }
   async function publish() {
     setPublishing(true);
     setPublishError("");
@@ -972,6 +1050,7 @@ export function ThemeSpace({
       (targetFilter === "All integrations" ||
         e.theme.targets.includes(targetFilter)),
   );
+  const queryCode = readCode(query);
   const filteredTargets = targets.filter(
     (t) =>
       (t.name + " " + t.summary).toLowerCase().includes(query.toLowerCase()) &&
@@ -1198,8 +1277,11 @@ export function ThemeSpace({
                   </button>
                   <button
                     className="text-button"
-                    title="Copy a direct link to this draft"
-                    onClick={shareThemeLink}
+                    title="Share this draft with a code or a link"
+                    onClick={() => {
+                      setShareError("");
+                      setShareOpen(true);
+                    }}
                   >
                     <Link2 size={13} />
                     Share
@@ -1942,7 +2024,7 @@ export function ThemeSpace({
                   <Search size={16} />
                   <input
                     aria-label="Search themes"
-                    placeholder="Search themes, moods, creators…"
+                    placeholder="Search themes and creators, or enter a code"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                   />
@@ -1979,6 +2061,16 @@ export function ThemeSpace({
                     Retry
                   </button>
                 </div>
+              )}
+              {queryCode && (
+                <button
+                  className="secondary-button open-code"
+                  onClick={() => void openCode(queryCode)}
+                >
+                  Open the theme with code{" "}
+                  <span className="theme-code">{queryCode}</span>
+                  <ArrowRight size={14} />
+                </button>
               )}
               {myThemes.length > 0 && (
                 <section className="your-presets" aria-label="Your presets">
@@ -2355,7 +2447,9 @@ export function ThemeSpace({
                   <p className="eyebrow">
                     {detail.preset
                       ? "A STARTER FOR YOUR NEXT THEME"
-                      : `PUBLISHED THEME · VERSION ${detail.version}`}
+                      : detail.shared
+                        ? "SHARED WITH A CODE"
+                        : `PUBLISHED THEME · VERSION ${detail.version}`}
                   </p>
                   <h1>{detail.theme.name}</h1>
                   <p className="subheading">
@@ -2363,6 +2457,7 @@ export function ThemeSpace({
                   </p>
                 </div>
                 <div className="detail-actions">
+                  <CodeButton entry={detail} onCopy={(code) => void copy(code)} />
                   <button
                     className="secondary-button"
                     onClick={() => copy(window.location.href)}
@@ -2603,6 +2698,64 @@ export function ThemeSpace({
           <p className="small muted centered">
             Visible to people who can access this ThemeSpace instance.
           </p>
+        </Modal>
+        <Modal
+          open={shareOpen}
+          onOpenChange={setShareOpen}
+          title="Share this theme."
+          description="Both share the theme as it is now. Later edits stay in your draft."
+        >
+          <div className="share-choice">
+            <h2>With a code</h2>
+            <p>
+              Five letters to type into an app that uses ThemeSpace, the command
+              line, or the search on Explore. Anyone with the code can open the
+              theme.
+            </p>
+            {shareCode?.body === draftBody ? (
+              <div className="share-code">
+                <span className="theme-code">{shareCode.code}</span>
+                <button
+                  className="secondary-button"
+                  onClick={() => void copy(shareCode.code)}
+                >
+                  <Copy size={14} />
+                  Copy
+                </button>
+              </div>
+            ) : user ? (
+              <button
+                className="primary-button"
+                disabled={sharing || !theme.name.trim() || !theme.author.trim()}
+                onClick={() => void makeCode()}
+              >
+                {sharing && <LoaderCircle size={14} className="spin" />}
+                Get a code
+              </button>
+            ) : (
+              // Sign-in must start with the draft staged, as for publishing.
+              // eslint-disable-next-line @next/next/no-html-link-for-pages
+              <a
+                className="primary-button"
+                href="/account"
+                onClick={stageSignIn}
+              >
+                Sign in to get a code
+              </a>
+            )}
+            {shareError && <p className="error-text">{shareError}</p>}
+          </div>
+          <div className="share-choice">
+            <h2>With a link</h2>
+            <p>A long link that holds the whole theme. It needs no account.</p>
+            <button
+              className="secondary-button"
+              onClick={() => void shareThemeLink()}
+            >
+              <Link2 size={14} />
+              Copy link
+            </button>
+          </div>
         </Modal>
         {toast && (
           <div className="toast" role="status">

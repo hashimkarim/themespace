@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Appearance, Colors, Error, Theme};
+use crate::{Appearance, Colors, Error, StyleChanges, Theme};
 
 /// Which appearance to use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -13,94 +13,174 @@ pub enum Mode {
     Dark,
 }
 
+/// A theme someone made or added.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Added {
+    pub theme: Theme,
+    /// The code it came with. An edited theme has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+}
+
 /// What a person chose in an app. Save it with serde, wherever the app keeps
 /// its own settings.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub mode: Mode,
-    /// The theme in use, with any changes made to its style.
-    pub theme: Theme,
-    /// Themes added to the built-in ones.
+    /// What the sliders changed, over whichever theme is in use.
     #[serde(default)]
-    pub imported: Vec<Theme>,
+    pub changes: StyleChanges,
+    // Read through `theme`, which makes sure each has its appearance.
+    light: Theme,
+    dark: Theme,
+    #[serde(default)]
+    added: Vec<Added>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
+        let first = &Theme::built_in()[0];
         Self {
             mode: Mode::System,
-            theme: Theme::built_in()[0].clone(),
-            imported: Vec::new(),
+            changes: StyleChanges::default(),
+            light: first.clone(),
+            dark: first.clone(),
+            added: Vec::new(),
         }
     }
 }
 
 impl Settings {
-    /// The appearance to show. A theme with only one shows that one.
+    /// The appearance to show.
     pub fn appearance(&self, system_is_dark: bool) -> Appearance {
-        let wanted = match self.mode {
+        match self.mode {
             Mode::Dark => Appearance::Dark,
             Mode::Light => Appearance::Light,
             Mode::System if system_is_dark => Appearance::Dark,
             Mode::System => Appearance::Light,
-        };
-        match self.theme.palette(wanted) {
-            Some(_) => wanted,
-            None => self.theme.default_appearance(),
         }
+    }
+
+    /// The theme chosen for light or dark, as it was made.
+    pub fn theme(&self, appearance: Appearance) -> &Theme {
+        let theme = match appearance {
+            Appearance::Light => &self.light,
+            Appearance::Dark => &self.dark,
+        };
+        // Saved settings may have been edited by hand.
+        match theme.palette(appearance) {
+            Some(_) => theme,
+            None => &Theme::built_in()[0],
+        }
+    }
+
+    /// The theme for light or dark with the sliders' changes: what to show.
+    pub fn worn(&self, appearance: Appearance) -> Theme {
+        let mut theme = self.theme(appearance).clone();
+        self.changes.apply(&mut theme.style);
+        theme
     }
 
     /// The colours to show.
-    pub fn colors(&self, system_is_dark: bool) -> Colors {
-        self.theme
-            .colors(self.appearance(system_is_dark))
-            .expect("a theme always has its default appearance")
+    pub fn colors(&self, appearance: Appearance) -> Colors {
+        self.worn(appearance)
+            .colors(appearance)
+            .expect("the theme for an appearance has it")
     }
 
-    /// Every theme there is to choose from.
-    pub fn themes(&self) -> impl Iterator<Item = &Theme> {
-        Theme::built_in().iter().chain(&self.imported)
+    /// The themes this person made or added.
+    pub fn added(&self) -> &[Added] {
+        &self.added
     }
 
-    /// Switches to the theme with this ID, if there is one.
+    /// The theme with this ID, shipped or added.
+    pub fn find(&self, id: &str) -> Option<&Theme> {
+        self.added
+            .iter()
+            .map(|a| &a.theme)
+            .find(|t| t.id == id)
+            .or_else(|| Theme::shipped_by_id(id))
+    }
+
+    /// Whether this theme is the one for light or dark.
+    pub fn uses(&self, id: &str, appearance: Appearance) -> bool {
+        self.theme(appearance).id == id
+    }
+
+    /// Uses a theme for every appearance it has.
     pub fn choose(&mut self, id: &str) {
-        let found = self.themes().find(|t| t.id == id).cloned();
-        if let Some(theme) = found {
-            self.theme = theme;
-        }
+        self.choose_for(id, Appearance::Light);
+        self.choose_for(id, Appearance::Dark);
     }
 
-    /// Reads a theme file, keeps it and switches to it. A file with the ID of
-    /// an imported theme replaces that one; built-in themes are never replaced.
-    pub fn import(&mut self, json: &str) -> Result<(), Error> {
-        let mut theme = Theme::from_json(json)?;
-        if let Some(built_in) = Theme::built_in().iter().find(|t| t.id == theme.id) {
-            if *built_in == theme {
-                self.theme = theme;
-                return Ok(());
+    /// Uses a theme for light or dark only. Does nothing if the theme doesn't
+    /// have that appearance.
+    pub fn choose_for(&mut self, id: &str, appearance: Appearance) {
+        let found = self.find(id).filter(|t| t.palette(appearance).is_some());
+        if let Some(theme) = found.cloned() {
+            match appearance {
+                Appearance::Light => self.light = theme,
+                Appearance::Dark => self.dark = theme,
             }
-            theme.id += "-imported";
         }
-        match self.imported.iter_mut().find(|t| t.id == theme.id) {
-            Some(old) => *old = theme.clone(),
-            None => self.imported.push(theme.clone()),
-        }
-        self.theme = theme;
-        Ok(())
     }
 
-    /// Removes an imported theme. If it was in use, the first built-in one
+    /// Keeps a theme and uses it. A newer copy of one added before replaces
+    /// it; any other with the same ID gets an ID of its own, so adding a theme
+    /// never loses one. Returns the ID it has here.
+    pub fn add(&mut self, mut theme: Theme, code: Option<String>) -> String {
+        let same = |a: &Theme, b: &Theme| a.name == b.name && a.author == b.author;
+        let wanted = theme.id.clone();
+        for n in 2.. {
+            match self.find(&theme.id) {
+                Some(old) if *old == theme => break,
+                Some(old)
+                    if Theme::shipped_by_id(&theme.id).is_none() && same(old, &theme) =>
+                {
+                    break;
+                }
+                Some(_) => theme.id = format!("{wanted}-{n}"),
+                None => break,
+            }
+        }
+        let id = theme.id.clone();
+        if Theme::shipped_by_id(&id).is_none() {
+            self.keep(Added { theme, code });
+        }
+        self.choose(&id);
+        id
+    }
+
+    /// Reads a theme file, keeps the theme and uses it.
+    pub fn import(&mut self, json: &str) -> Result<String, Error> {
+        Ok(self.add(Theme::from_json(json)?, None))
+    }
+
+    /// Adds a theme or replaces the one with its ID, wherever it's in use.
+    pub(crate) fn keep(&mut self, new: Added) {
+        for slot in [&mut self.light, &mut self.dark] {
+            if slot.id == new.theme.id {
+                *slot = new.theme.clone();
+            }
+        }
+        match self.added.iter_mut().find(|a| a.theme.id == new.theme.id) {
+            Some(old) => *old = new,
+            None => self.added.push(new),
+        }
+    }
+
+    /// Removes an added theme. Wherever it was in use, the first built-in one
     /// takes its place.
     pub fn remove(&mut self, id: &str) {
-        self.imported.retain(|t| t.id != id);
-        if self.theme.id == id && !self.themes().any(|t| t.id == id) {
-            self.theme = Theme::built_in()[0].clone();
+        let before = self.added.len();
+        self.added.retain(|a| a.theme.id != id);
+        if self.added.len() == before {
+            return;
         }
-    }
-
-    /// Whether the theme's style was changed since it was chosen.
-    pub fn is_changed(&self) -> bool {
-        self.themes()
-            .any(|t| t.id == self.theme.id && t.style != self.theme.style)
+        for slot in [&mut self.light, &mut self.dark] {
+            if slot.id == id {
+                *slot = Theme::built_in()[0].clone();
+            }
+        }
     }
 }

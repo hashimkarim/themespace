@@ -1,7 +1,7 @@
 //! The website writes these fixtures, so this is the proof that a theme looks
 //! the same here as it does there.
 use serde_json::Value;
-use themespace::{Appearance, Mode, Settings, Theme};
+use themespace::{Appearance, Theme};
 
 fn fixture(text: &str) -> Vec<Value> {
     serde_json::from_str(text).unwrap()
@@ -56,20 +56,4 @@ fn text_that_is_not_json_is_refused() {
         Theme::from_json("{").unwrap_err().to_string(),
         "That file isn't valid JSON."
     );
-}
-
-#[test]
-fn a_mode_the_theme_lacks_falls_back_to_the_one_it_has() {
-    let mut json: Value = serde_json::from_str(&Theme::built_in()[0].to_json()).unwrap();
-    json["modes"].as_object_mut().unwrap().remove("light");
-    let mut settings = Settings {
-        mode: Mode::Light,
-        theme: Theme::from_json(&json.to_string()).unwrap(),
-        ..Settings::default()
-    };
-    assert_eq!(settings.appearance(false), Appearance::Dark);
-    settings.theme = Theme::built_in()[0].clone();
-    assert_eq!(settings.appearance(true), Appearance::Light);
-    settings.mode = Mode::System;
-    assert_eq!(settings.appearance(true), Appearance::Dark);
 }

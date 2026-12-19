@@ -273,6 +273,48 @@ try {
   assert.ok(
     (catalog.themes as { id: string }[]).some((item) => item.id === first.id),
   );
+  const listed = (catalog.themes as { id: string; code: string }[]).find(
+    (item) => item.id === first.id,
+  )!;
+  assert.match(listed.code, /^[B-DF-HJ-NP-TV-Z]{5}$/);
+  // A code opens the exact theme, for anyone, however it's typed.
+  const spaced = `${listed.code.slice(0, 2)}-${listed.code.slice(2)}`;
+  response = await fetch(origin + "/api/codes/" + spaced.toLowerCase());
+  assert.deepEqual(await json(response), { code: listed.code, theme: source });
+  response = await fetch(origin + "/api/codes", {
+    method: "POST",
+    body: JSON.stringify(edited),
+  });
+  assert.equal(response.status, 401, "Making a code needs an account");
+  const coded = [];
+  for (let i = 0; i < 2; i++) {
+    response = await fetch(origin + "/api/codes", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(edited),
+    });
+    coded.push((await json(response)).code as string);
+  }
+  assert.equal(coded[0], coded[1], "The same theme keeps its code");
+  assert.notEqual(coded[0], listed.code);
+  response = await fetch(origin + "/api/codes/" + coded[0]);
+  assert.deepEqual((await json(response)).theme, edited);
+  response = await fetch(origin + "/themes/" + coded[0]);
+  assert.equal(response.status, 200);
+  for (const missing of ["BBBBB", "nope"])
+    assert.equal(
+      (await fetch(origin + "/api/codes/" + missing)).status,
+      404,
+      missing,
+    );
+  const search = async (q: string) =>
+    (
+      (await json(
+        await fetch(origin + "/api/themes?q=" + encodeURIComponent(q)),
+      )) as { themes: unknown[] }
+    ).themes.length;
+  assert.equal(await search(source.name.toUpperCase()), 4);
+  assert.equal(await search("%"), 0, "Wildcards are plain text");
   // Font packs publish like themes: versioned, and never changed afterwards.
   const pack = starterPacks[0];
   for (const [init, status] of [

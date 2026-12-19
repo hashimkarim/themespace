@@ -63,7 +63,9 @@ no sign-in yet, so they open shared codes only.
 credited), converted by `web/scripts/catalog.ts` from a pinned commit. A
 scheme with a light and a dark version becomes one theme. Schemes ThemeSpace
 already ships are left out, and so are ones whose text can't reach 4.5:1 on
-their own background. Each keeps its author.
+their own background. A panel colour that text can't be read on moves toward
+the background until it can (2026-12-19; 61 themes got a new code for it, hours
+after the first release). Each keeps its author.
 
 The website's Explore page lists it after the starters and published themes
 (asked for on 2026-12-19), 24 themes at a time, and loads it only there. A
@@ -125,3 +127,12 @@ Two reviewing agents looked at every picture. Left as they are:
   from gpui-kit.
 - GPUI has no Spacing slider, because gpui-kit has no app-wide spacing.
 - Reset, sliders and hex fields follow each toolkit's own look.
+
+A fresh look at the website's Explore and theme pages also found these, all
+older than this work:
+
+- On phones the Studio's "Integrations" tab is cut off, its header buttons stack
+  and the export list is clipped. The footer has no Privacy link.
+- A toast can cover controls, and keep a name that has since changed.
+- The licence "Unspecified" and the remix icon have no label.
+- In dark themes unselected radio buttons are hard to see.

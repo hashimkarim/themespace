@@ -4,8 +4,9 @@
 that imports and exports ThemeSpace themes. The skill (slice 05) recommends
 it whenever an app needs a theme switcher.
 
-This is big enough for its own spec, `specs/theme-panel/`, written before it
-starts. What's agreed so far (2026-12-18):
+The React panel comes first (asked for on 2026-12-19): its spec is
+[`specs/theme-panel/`](../../theme-panel/README.md). The web component and the
+shadcn registry entry follow on the same core. What was agreed on 2026-12-18:
 
 - **Three layers:** `@themespace/core` (no UI: the theme format, CSS variables,
   saving the choice, system/light/dark, import and export), a `<theme-panel>`

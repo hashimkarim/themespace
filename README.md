@@ -38,6 +38,9 @@ right-click context menu actions and keyboard shortcuts (`Alt+Shift+T` toggle,
 `Alt+Shift+P` pick up), and picks up any website's colors with inline rename,
 CSS copy, and JSON export so you can refine and publish them here.
 
+Apps can offer the same themes to their own users with a ready-made settings
+panel: [`js/`](js/) for React, and [`rust/`](rust/) for egui and GPUI.
+
 Explore lists the starter palettes, what people publish, and 425 built-in
 themes from the [Tinted Theming](https://github.com/tinted-theming/schemes)
 collection. They can be searched, filtered, opened, and remixed. Guest drafts persist in browser

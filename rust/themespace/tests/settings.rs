@@ -269,3 +269,53 @@ fn pictures_wear_the_theme() {
         assert!(x >= 0.0 && y >= 0.0 && x + w <= 1.001 && y + h <= 1.001);
     }
 }
+
+/// `js/scripts/fixture.ts` writes the file, so what one library saves the other
+/// reads, and both show the same thing.
+#[test]
+fn the_react_package_and_this_crate_agree() {
+    let file: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/settings.json")).unwrap();
+    let settings: Settings = serde_json::from_value(file["settings"].clone()).unwrap();
+    // 55 and 55.0 are the same number in JSON.
+    let written = |settings| serde_json::to_string(settings).unwrap().replace(".0", "");
+    let ours: serde_json::Value = serde_json::from_str(&written(&settings)).unwrap();
+    assert_eq!(ours, file["settings"]);
+    assert_eq!(settings.code("mine"), Some("KQMXHTZR"));
+    for (appearance, name) in [(Light, "light"), (Dark, "dark")] {
+        let colors: serde_json::Value = settings
+            .colors(appearance)
+            .iter()
+            .map(|(name, color)| (name, serde_json::Value::from(color.to_string())))
+            .collect();
+        assert_eq!(colors, file["colors"][name], "{name}");
+    }
+    let controls: Vec<_> = CONTROLS
+        .iter()
+        .map(|c| {
+            serde_json::json!({
+                "label": c.label, "hint": c.hint, "unit": c.unit,
+                "min": *c.range.start() as i64, "max": *c.range.end() as i64,
+                "step": c.step as i64,
+            })
+        })
+        .collect();
+    assert_eq!(serde_json::Value::from(controls), file["controls"]);
+
+    let edits = &file["edits"];
+    let mut settings = Settings::default();
+    let id = settings.import(&edits["theme"].to_string()).unwrap();
+    let results = edits["results"].as_array().unwrap();
+    assert_eq!(results.len(), ROLES.len());
+    for (role, expected) in ROLES.iter().zip(results) {
+        assert_eq!(role.label, expected["label"]);
+        let mut draft = settings.edit(&id).unwrap();
+        draft.set_color(role, Dark, Color::hex(0x123456));
+        let theme: serde_json::Value = serde_json::from_str(&draft.theme().to_json()).unwrap();
+        assert_eq!(
+            theme["modes"]["dark"], expected["palette"],
+            "{}",
+            role.label
+        );
+    }
+}

@@ -62,6 +62,11 @@ test("catalogue themes are valid, credited and readable", () => {
           contrast(palette[role], palette.background) >= 4.5,
           `${theme.id} ${role}`,
         );
+    for (const palette of Object.values(theme.modes)) {
+      const on = (role: "foreground" | "muted") =>
+        contrast(palette[role], palette.surface);
+      assert.ok(on("foreground") >= 4.5 && on("muted") >= 3, theme.id);
+    }
   }
 });
 

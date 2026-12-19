@@ -27,6 +27,15 @@ function readable(color: string, background: string, text: string) {
   return text;
 }
 
+/** The scheme's panel colour, moved toward the page until text on it can be read. */
+function panel(color: string, background: string, text: string, quiet: string) {
+  for (let step = 0; step < 1; step += 0.05) {
+    const next = mix(color, background, step);
+    if (contrast(text, next) >= 4.5 && contrast(quiet, next) >= 3) return next;
+  }
+  return background;
+}
+
 function paletteFrom(scheme: Scheme): Palette | null {
   const base = (key: string) => {
     const color = scheme.palette[`base0${key}`];
@@ -37,12 +46,13 @@ function paletteFrom(scheme: Scheme): Palette | null {
     .map(base)
     .find((c) => contrast(c, background) >= 4.5);
   if (!foreground) return null;
+  const muted = readable(base("4"), background, foreground);
   return {
     background,
-    surface: base("1"),
+    surface: panel(base("1"), background, foreground, muted),
     accent: base("D"),
     foreground,
-    muted: readable(base("4"), background, foreground),
+    muted,
     success: base("B"),
     warning: base("A"),
     error: base("8"),

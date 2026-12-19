@@ -85,6 +85,20 @@ export const rateLimit = sqliteTable("auth_rate_limit", {
   lastRequest: integer("last_request").notNull(),
 });
 
+/** A device asking to sign in with a code (Better Auth's device authorization). */
+export const deviceCode = sqliteTable("auth_device_code", {
+  id: text("id").primaryKey(),
+  deviceCode: text("device_code").notNull().unique(),
+  userCode: text("user_code").notNull().unique(),
+  userId: text("user_id"),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  status: text("status").notNull(),
+  lastPolledAt: integer("last_polled_at", { mode: "timestamp_ms" }),
+  pollingInterval: integer("polling_interval"),
+  clientId: text("client_id"),
+  scope: text("scope"),
+});
+
 export const drafts = sqliteTable("theme_drafts", {
   ownerId: text("owner_id").primaryKey(),
   body: text("body").notNull(),

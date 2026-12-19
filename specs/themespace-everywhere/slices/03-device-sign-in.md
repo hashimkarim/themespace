@@ -6,9 +6,12 @@
 ## Contract
 
 - **Website:**
-  - Add Better Auth's `deviceAuthorization` and `bearer` plugins
-    (`better-auth/plugins`, both in the installed 1.7.15) to `web/lib/auth.ts`.
-    The device client ID is `themespace-cli`.
+  - Add Better Auth's `deviceAuthorization` plugin (in the installed 1.7.15)
+    to `web/lib/auth.ts`. The device client ID is `themespace-cli`.
+  - Don't add its `bearer` plugin. It would accept the token everywhere, and
+    it copies each browser sign-in's session token into a response header that
+    page scripts can read. `web/lib/auth.ts` checks the token itself, for the
+    routes below only.
   - A Drizzle migration adds the plugin's table to both runtimes.
   - A page at `/device` shows the code the CLI printed and Approve / Deny,
     for a signed-in person. Signed out, it signs them in first and comes back.
@@ -21,10 +24,14 @@
   - `themespace logout` deletes the file and revokes the session on the
     server.
   - `themespace whoami` prints the account name, or "Not signed in".
-  - `login --json` prints only the code, the link and the outcome, for
-    hashstack's panel. No output form ever contains the token.
-- `/api/library` accepts the bearer token as well as the session cookie, read
-  only for now (GET). Writing stays cookie and Companion only.
+  - `login --json` prints one line with the code and link, then one with the
+    outcome, for hashstack's panel. No output form ever contains the token.
+  - Signing in again signs the old token out.
+- The token can do three things: GET `/api/library`, GET `/api/session` (whose
+  account this is), and DELETE `/api/session` (sign this device out). Writing,
+  publishing and account changes stay cookie and Companion only. A request
+  with a token never falls back to a cookie.
+- A token lasts 7 days from when it was last used, like a browser sign-in.
 
 ## Prove first
 
@@ -66,3 +73,9 @@ uses the same library route).
 
 The token is never printed or logged. A preview deployment needs no change to
 keep working.
+
+## Warnings
+
+- `feat/analytics` adds its own migration `0003`. Drizzle skips a migration
+  older than the newest one it has run, so whichever branch merges second must
+  regenerate its migration rather than merge the two journals by hand.

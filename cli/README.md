@@ -37,6 +37,14 @@ mode, so its settings and theme file are checked instead.
 
 **The same exports.** Themes come from the generator the website uses.
 
+## Signing in
+
+`themespace login` shows a code and opens themespace.app, where you check the
+code and approve it. No password goes through the terminal. The sign-in can
+read your saved themes and nothing else: it can't change or publish them, or
+touch your account. It's kept in `~/.config/themespace/auth.json`, readable
+only by you, and ends after 7 days without use or with `themespace logout`.
+
 ## For programs
 
 `--json` prints JSON instead of text, for tools such as hashstack that show
@@ -49,6 +57,9 @@ only with `--dry-run` or `--yes`.
   `{ theme, mode, changes: [{ app, path, action, summary }], runs: [{ app, why }], problems: [{ app, message }] }`,
   with one change per file and `action` `"create"` or `"change"`.
 - `apply … --yes --json`: `{ theme, mode, apps: [{ app, ok, message?, note? }] }`
+- `login --json`: one line `{ code, url, expiresIn }` straight away, then one
+  line `{ outcome, name? }` when it's `approved`, `denied` or `expired`
+- `whoami --json`: `{ signedIn, name? }`
 - `undo … --dry-run --json`: `{ changes: [...], runs: [...] }`, with
   `action` `"restore"`, `"remove"` or `"keep"` (changed since, left alone).
 

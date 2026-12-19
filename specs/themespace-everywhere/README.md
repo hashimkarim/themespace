@@ -8,12 +8,13 @@ current.
 
 ## Next Agent Prompt
 
-**Status (2026-12-19):** slice 01 done on branch `feat/cli-pick-apps` (not pushed). The theme format already
+**Status (2026-12-19):** slices 01, 03 and 09 are done and merged on branch
+`feat/theme-codes` (not pushed), where slice 10 is being built. The theme format already
 has contrast, glass and code size on the local branch `feat/theme-controls`
 (see `docs/theme-format.md`); this feature builds on it but doesn't need it
 merged first.
 
-**Pick up at slice 02 or 03** (independent; 02 needs the owner's npm
+**Pick up at slice 10, then 02 or 04** (independent; 02 needs the owner's npm
 account). hashstack has replied (slice 06): its first step needs only slices 02 and 05. Work on a branch, one slice at a time; each slice
 leaves something runnable and its tests green before the next starts.
 
@@ -27,13 +28,14 @@ leaves something runnable and its tests green before the next starts.
 **TODO**
 - [x] 01 The CLI only themes the apps you pick — `slices/01-pick-apps.md`
 - [ ] 02 The CLI can be installed from npm — `slices/02-publish-cli.md`
-- [ ] 03 The CLI signs in with a code — `slices/03-device-sign-in.md`
+- [x] 03 The CLI signs in with a code — `slices/03-device-sign-in.md`
 - [ ] 04 Your saved themes as a palette library — `slices/04-palette-library.md`
 - [ ] 05 The ThemeSpace agent skill — `slices/05-agent-skill.md`
 - [ ] 06 hashstack handoff — `slices/06-hashstack.md`
 - [ ] 07 Sync the apps and projects you chose — `slices/07-sync.md`
 - [ ] 08 The theme panel package, recommended by the skill — `slices/08-theme-panel.md`
 - [x] 09 Rust libraries for egui and GPUI — `slices/09-rust-libraries.md`
+- [ ] 10 Theme codes and a theme library in the panels — `slices/10-codes-and-library.md`
 
 Update this section (status, pickup point, ticks) before you end a pass.
 
@@ -69,8 +71,8 @@ CLI (02) and the skill (05) at a pinned commit. 07 needs 03 and 04.
 - **Native Rust apps get the panel too** (owner, 2026-12-19): egui and GPUI
   libraries beside the web package, slice 09.
 - **Sign-in is a device code** (the CLI shows a code; you approve it on
-  themespace.app), Better Auth's `deviceAuthorization` plus `bearer`, both in
-  the installed 1.7.15. It works with or without AuthYard; the owner has
+  themespace.app), Better Auth's `deviceAuthorization` in the installed
+  1.7.15. Not its `bearer` plugin (slice 03 says why). It works with or without AuthYard; the owner has
   chosen AuthYard for user auth, and device sign-ins show up there once it's
   connected.
 - **Each side keeps its job.** hashstack knows the machine and the agents;

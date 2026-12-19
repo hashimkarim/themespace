@@ -1,5 +1,5 @@
 import { getStorage } from "@/db";
-import { getAccountUser } from "./auth";
+import { bearerToken, getAccountUser, getTokenUser } from "./auth";
 import { parseTheme, type Theme } from "./theme";
 import { targets } from "./targets";
 
@@ -52,6 +52,14 @@ export async function requireOwner(request?: Request) {
       "Your account changed in another tab. Reload before saving.",
       409,
     );
+  return { ...user, userId: user.id };
+}
+/** Reading the library also works with a signed-in device's token. */
+export async function requireLibraryReader(request: Request) {
+  if (!request.headers.has("authorization")) return requireOwner();
+  const token = bearerToken(request);
+  const user = token && (await getTokenUser(token));
+  if (!user) throw new ApiError("Sign in again: themespace login", 401);
   return { ...user, userId: user.id };
 }
 /**

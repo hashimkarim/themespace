@@ -1,9 +1,9 @@
-import { apiFailure, database, requireOwner } from "@/lib/store";
+import { apiFailure, database, requireLibraryReader } from "@/lib/store";
 import { parseLibraryItem, type LibraryKind } from "@/lib/library";
 export const dynamic = "force-dynamic";
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const user = await requireOwner(),
+    const user = await requireLibraryReader(request),
       db = await database();
     const rows = await db
       .prepare(

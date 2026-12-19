@@ -1,8 +1,10 @@
+import { spawn } from "node:child_process";
 import { readFile, rm } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { parseTheme, presets, slugify, type Theme } from "../../web/lib/theme";
 import { apps, type App, type Mode } from "./apps";
 import { applied, applyPlan, modeFor, realSystem, undo, type Undone } from "./apply";
+import { accountName, logIn, logOut, savedLogin, type Code } from "./auth";
 import { chooseApps, readPick } from "./choose";
 
 declare const __VERSION__: string;
@@ -16,6 +18,9 @@ const help = `Put a ThemeSpace theme on the apps you pick.
   themespace status                        Which theme each app wears
   themespace list                          Themes you can apply
   themespace apps                          Apps it can theme, and which you have
+  themespace login                         Sign in, to use your saved themes
+  themespace logout                        Sign out
+  themespace whoami                        Whose account this is
 
 <theme> is a starter's name, a .theme.json file, or a published theme's name
 or link from themespace.app.
@@ -25,7 +30,8 @@ or link from themespace.app.
   --mode <mode>     light, dark, or system (the default, when a theme has both)
   --dry-run         Show what would change, and change nothing
   --yes             Change them without asking (needs --app or --all)
-  --json            Machine-readable output (with --dry-run or --yes)
+  --json            Machine-readable output (apply and undo also need
+                    --dry-run or --yes)
   --server <url>    Another ThemeSpace
 
 Files you've edited since are never overwritten by undo.`;
@@ -33,13 +39,21 @@ Files you've edited since are never overwritten by undo.`;
 const say = (text: string) => void process.stdout.write(`${text}\n`);
 class Problem extends Error {}
 
-async function json(url: URL): Promise<unknown> {
-  let response: Response;
+/** Every request the CLI makes. */
+async function send(url: URL, init?: RequestInit): Promise<Response> {
   try {
-    response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+    return await fetch(url, {
+      ...init,
+      // A token never follows a redirect to somewhere else.
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
+    });
   } catch {
     throw new Problem(`Couldn't reach ${url.host}.`);
   }
+}
+async function json(url: URL): Promise<unknown> {
+  const response = await send(url);
   if (!response.ok) throw new Problem(`${url.host} answered ${response.status}.`);
   return response.json();
 }
@@ -95,6 +109,20 @@ async function ask(question: string): Promise<string> {
 async function confirm(question: string): Promise<boolean> {
   if (!process.stdin.isTTY) return false;
   return /^(y|yes)$/i.test((await ask(`${question} [y/N] `)).trim());
+}
+/** Opens the sign-in page when someone is at a desktop to see it. */
+function openPage(url: string) {
+  const { platform, env } = process;
+  if (platform === "linux" && !env.DISPLAY && !env.WAYLAND_DISPLAY) return;
+  const [program, ...args] =
+    platform === "darwin"
+      ? ["open", url]
+      : platform === "win32"
+        ? ["rundll32", "url.dll,FileProtocolHandler", url]
+        : ["xdg-open", url];
+  spawn(program, args, { stdio: "ignore", detached: true })
+    .on("error", () => {}) // The link is on screen anyway.
+    .unref();
 }
 const nameOf = (id: string) => apps.find((a) => a.id === id)?.name ?? id;
 const print = (value: unknown) => say(JSON.stringify(value, null, 2));
@@ -166,6 +194,34 @@ async function main() {
         for (const { theme } of community)
           say(`${slugify(theme.name).padEnd(16)} ${theme.name}, by ${theme.author}`);
       }
+    } else if (command === "login") {
+      const line = (value: unknown) => say(JSON.stringify(value));
+      const outcome = await logIn(system, server, send, (code: Code) => {
+        if (json) return line(code);
+        say(`Your code is ${code.code}\n\nCheck it matches and approve it here:\n${code.url}\n`);
+        if (process.stdout.isTTY) openPage(code.url);
+      });
+      const login = outcome === "approved" ? await savedLogin(system) : null;
+      const name = login && (await accountName(login, send).catch(() => null));
+      if (json) line({ outcome, ...(name ? { name } : {}) });
+      else if (login) say(name ? `Signed in as ${name}.` : "Signed in.");
+      else if (outcome === "denied") throw new Problem("That sign-in was turned down.");
+      else throw new Problem("The code ran out. Try again: themespace login");
+      if (!login) process.exitCode = 1;
+    } else if (command === "logout") {
+      const done = await logOut(system, send);
+      if (json) return print({ signedIn: false, ended: done?.ended ?? true });
+      if (!done) return say("You weren't signed in.");
+      say(
+        done.ended
+          ? "Signed out."
+          : `Signed out here. Couldn't reach ${new URL(done.server).host} to end it there; it ends by itself within 7 days.`,
+      );
+    } else if (command === "whoami") {
+      const login = await savedLogin(system);
+      const name = login && (await accountName(login, send));
+      if (json) return print(name ? { signedIn: true, name } : { signedIn: false });
+      say(name ?? "Not signed in. Try: themespace login");
     } else if (command === "undo") {
       if (only && only.length > 1)
         throw new Problem("Undo one app at a time, or all of the last apply.");

@@ -9203,3 +9203,64 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* Signing a device in with a code */
+.device-page {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  padding-top: clamp(32px, 10vh, 112px);
+}
+.device-card {
+  width: 100%;
+  max-width: 440px;
+}
+.device-card h1 {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+.device-card p {
+  margin: 0 0 18px;
+  color: var(--app-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.device-card [data-slot="card-content"] > p:last-child {
+  margin-bottom: 0;
+}
+.device-card strong {
+  color: var(--app-fg);
+}
+.device-card .device-code {
+  color: var(--app-fg);
+  font: 600 30px / 1.2 var(--font-mono);
+  letter-spacing: 0.06em;
+}
+.device-card .device-input {
+  margin-top: 8px;
+  height: 44px;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  letter-spacing: 0.06em;
+}
+.device-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+.device-actions [data-slot="button"] {
+  min-height: 44px;
+  padding-inline: 18px;
+}
+.device-card .device-wait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.device-card .device-error {
+  margin: 10px 0 0;
+  color: var(--destructive);
+}

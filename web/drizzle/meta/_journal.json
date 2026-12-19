@@ -22,6 +22,13 @@
       "when": 1795999049870,
       "tag": "0002_wakeful_rhino",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797640585082,
+      "tag": "0003_device_codes",
+      "breakpoints": true
     }
   ]
 }

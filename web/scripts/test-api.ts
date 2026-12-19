@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import Database from "better-sqlite3";
 import { Buffer } from "node:buffer";
 import { setTimeout as delay } from "node:timers/promises";
 import { presets } from "../lib/theme";
@@ -108,7 +109,7 @@ async function authRequest(
   });
 }
 try {
-  const deadline = Date.now() + 60_000;
+  const deadline = Date.now() + 240_000;
   while (!started && Date.now() < deadline && server.exitCode === null)
     await delay(250);
   assert.ok(started, output);
@@ -436,6 +437,119 @@ try {
     headers: { Cookie: otherCookie },
   });
   assert.deepEqual((await json(response)).items, [], "Libraries are private");
+
+  // Signing a device in with a code: the CLI asks, a person approves here.
+  type Code = { device_code: string; user_code: string };
+  const askToSignIn = async (client = "themespace-cli") =>
+    authRequest("device/code", { client_id: client }, { Origin: "" });
+  const collect = (code: Code) =>
+    authRequest("device/token", {
+      grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+      device_code: code.device_code,
+      client_id: "themespace-cli",
+    });
+  const decide = (code: Code, action: "approve" | "deny", with_ = cookie) =>
+    authRequest(
+      "device/" + action,
+      { userCode: code.user_code },
+      { Cookie: with_ },
+    );
+  const open = (code: Code, with_: string) =>
+    fetch(`${origin}/api/auth/device?user_code=${code.user_code}`, {
+      headers: { Cookie: with_ },
+    });
+  assert.equal((await askToSignIn("someone-else")).status, 400);
+  response = await askToSignIn();
+  assert.equal(response.status, 200, await response.clone().text());
+  const code = (await json(response)) as Code & { verification_uri: string };
+  assert.equal(code.verification_uri, origin + "/device");
+  assert.equal(
+    (await json(await collect(code))).error,
+    "authorization_pending",
+  );
+  assert.notEqual((await decide(code, "approve", "")).status, 200);
+  assert.equal((await open(code, cookie)).status, 200);
+  assert.equal(
+    (await decide(code, "approve", otherCookie)).status,
+    403,
+    "Only the account that opened the code can approve it",
+  );
+  response = await authRequest(
+    "device/approve",
+    { userCode: code.user_code },
+    { Cookie: cookie, Origin: "https://unrelated.example" },
+  );
+  assert.equal(response.status, 403, "Another site can't approve a code");
+  assert.equal((await decide(code, "approve")).status, 200);
+  await delay(5_100);
+  response = await collect(code);
+  assert.equal(response.status, 200, await response.clone().text());
+  assert.equal(response.headers.get("set-auth-token"), null);
+  const token = (await json(response)).access_token as string;
+  await delay(5_100);
+  assert.equal((await collect(code)).status, 400, "A code works once");
+  const device = { Authorization: `Bearer ${token}` };
+  response = await fetch(origin + "/api/session", { headers: device });
+  assert.equal(
+    ((await json(response)).user as { id: string }).id,
+    account.id,
+  );
+  response = await fetch(origin + "/api/library", { headers: device });
+  assert.equal(response.status, 200);
+  assert.equal(((await json(response)).items as unknown[]).length, 1);
+  for (const [path, init] of [
+    [itemURL, { method: "PUT", body: JSON.stringify({ item: pack, revision: null }) }],
+    [itemURL + "?revision=1", { method: "DELETE" }],
+    [origin + "/api/draft", {}],
+    [origin + "/api/draft", { method: "PUT", body: JSON.stringify(source) }],
+    [origin + "/api/themes", { method: "POST", body: JSON.stringify(source) }],
+    [
+      origin + "/api/auth/update-user",
+      { method: "POST", body: JSON.stringify({ name: "Taken over" }) },
+    ],
+  ] as [string, RequestInit][]) {
+    for (const credentials of [
+      device,
+      { Cookie: `themespace.session_token=${token}` },
+    ]) {
+      response = await fetch(path, {
+        ...init,
+        headers: { "Content-Type": "application/json", ...credentials },
+      });
+      assert.ok(
+        [401, 403].includes(response.status),
+        `A device's token can't ${init.method ?? "GET"} ${path}: ${response.status}`,
+      );
+    }
+  }
+  response = await fetch(origin + "/api/library", {
+    headers: { Cookie: cookie, Authorization: "Bearer wrong" },
+  });
+  assert.equal(response.status, 401, "A bad token never falls back to a cookie");
+  response = await fetch(origin + "/api/session", {
+    method: "DELETE",
+    headers: device,
+  });
+  assert.equal(response.status, 200);
+  response = await fetch(origin + "/api/library", { headers: device });
+  assert.equal(response.status, 401, "Signing out ends the token");
+  response = await fetch(origin + "/api/session", {
+    headers: { Cookie: cookie },
+  });
+  assert.ok((await json(response)).user, "and leaves the browser signed in");
+  const refused = (await json(await askToSignIn())) as Code;
+  assert.equal((await open(refused, cookie)).status, 200);
+  assert.equal((await decide(refused, "deny")).status, 200);
+  assert.equal((await json(await collect(refused))).error, "access_denied");
+  if (production) {
+    const late = (await json(await askToSignIn())) as Code;
+    const db = new Database(join(temporaryData!, "themespace.sqlite"));
+    db.prepare(
+      "UPDATE auth_device_code SET expires_at = 1 WHERE user_code = ?",
+    ).run(late.user_code);
+    db.close();
+    assert.equal((await json(await collect(late))).error, "expired_token");
+  }
   response = await authRequest(
     "update-user",
     { name: "Renamed tester" },

@@ -2702,7 +2702,7 @@ export function ThemeSpace({
           open={!!shareTheme}
           onOpenChange={(open) => !open && setShareTarget(undefined)}
           title={`Share ${shareTheme?.name ?? "this theme"}`}
-          description="Type its code in an app or on Explore to open it."
+          description="A short code opens this theme in apps and on Explore."
         >
           {shareTheme && (
             <ShareTheme

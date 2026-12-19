@@ -32,9 +32,9 @@ const choices: {
   },
 ];
 const opensFor: Record<Access, string> = {
-  private: "Now opens for you only",
-  code: "Now opens for anyone with the code",
-  public: "Now opens for everyone",
+  private: "open to you only",
+  code: "open to anyone with it",
+  public: "open to everyone",
 };
 
 /** What the button does, or nothing when there's nothing left to do. */
@@ -115,7 +115,10 @@ export function ShareTheme({
             <div className="share-code">
               <div>
                 <span className="theme-code">{showCode(sharing.code)}</span>
-                <small>{opensFor[sharing.access]}</small>
+                <small>
+                  {wanted === sharing.access ? "Now" : "Still"}{" "}
+                  {opensFor[sharing.access]}
+                </small>
               </div>
               <button
                 className="secondary-button"

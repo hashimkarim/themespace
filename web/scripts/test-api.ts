@@ -639,6 +639,28 @@ try {
   }
   assert.equal(await pageStatus("/themes/" + myCode, { Cookie: cookie }), 200);
   assert.equal(await pageStatus("/themes/" + myCode), 404);
+  // An app's window shows a private theme to its owner only, and always says
+  // which site asked.
+  const handOver = async (
+    with_: Record<string, string>,
+    to = "https://app.example",
+  ) =>
+    (
+      await fetch(`${origin}/open/${myCode}?to=${encodeURIComponent(to)}`, {
+        headers: with_,
+      })
+    ).text();
+  const owners = await handOver({ Cookie: cookie });
+  assert.ok(owners.includes(mine.name) && owners.includes("app.example"));
+  for (const page of [
+    await handOver({}),
+    await handOver(other),
+    await handOver(device),
+    await handOver({ Cookie: cookie }, "*"),
+    await handOver({ Cookie: cookie }, "javascript:alert(1)"),
+    await handOver({ Cookie: cookie }, "https://app.example/path"),
+  ])
+    assert.ok(!page.includes(mine.name));
   const refusal = async (code: string) =>
     (await fetch(origin + "/api/codes/" + code)).text();
   assert.equal(

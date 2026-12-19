@@ -41,8 +41,9 @@ like all … mine. explore etc".
   for them all. Links to older versions keep working while it's public.
 - Themes shipped with ThemeSpace (starters and catalogue) have fixed codes made
   from their content, generated into the Rust crate, so they work offline.
-  Changing a shipped theme changes its code: keep the old version readable if
-  it was released.
+  A released code never changes. When a shipped theme is corrected, its code goes
+  into `web/data/kept-codes.json` and opens the corrected theme; `npm run
+  rust:fixtures` refuses to drop one.
 
 `GET /api/codes/<code>` → `{ code, theme, access, mine }`, or 404. It takes
 the site's session or a device's token.
@@ -57,6 +58,21 @@ edits nobody else sees yet.
 theme, and sends its sign-in so your private codes work. The Rust panels have
 no sign-in yet, so they open shared codes only.
 
+## Private themes in other sites' apps
+
+Asked for on 2026-12-19. A React panel runs on someone else's site, which must not
+get a key to the person's account. So the panel opens a ThemeSpace window instead:
+
+- `/open/<code>?to=<the app's origin>` shows the theme and the app's address, and
+  asks the signed-in owner whether that app may have it. Signed out, it offers
+  sign-in first and comes back.
+- Yes sends `{ type: "themespace:theme", code, theme }` to the window that opened it, with
+  `postMessage` addressed to that origin. A page that lies about its address gets
+  nothing. No token is made, and nothing else about the account is sent.
+- The panel takes a message only from the window it opened and from the server's
+  origin, and only for the code it asked for.
+- A code that isn't the person's gets the same answer whether or not it exists.
+
 ## The catalogue
 
 `web/data/catalog.json`: the base16 schemes from tinted-theming/schemes (MIT,
@@ -64,8 +80,7 @@ credited), converted by `web/scripts/catalog.ts` from a pinned commit. A
 scheme with a light and a dark version becomes one theme. Schemes ThemeSpace
 already ships are left out, and so are ones whose text can't reach 4.5:1 on
 their own background. A panel colour that text can't be read on moves toward
-the background until it can (2026-12-19; 61 themes got a new code for it, hours
-after the first release). Each keeps its author.
+the background until it can (2026-12-19; 61 themes, which kept their codes). Each keeps its author.
 
 The website's Explore page lists it after the starters and published themes
 (asked for on 2026-12-19), 24 themes at a time, and loads it only there. A

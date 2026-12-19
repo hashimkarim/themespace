@@ -61,8 +61,12 @@ with `readSettings` from `@themespace/react/core`, which never throws.
 ## Requests
 
 Nothing is requested until someone opens Explore or enters a code that isn't
-built in. Both ask themespace.app, or the `server` you name. Codes for private
-themes don't work here yet, because the panel has no sign-in.
+built in. Both ask themespace.app, or the `server` you name.
+
+A code for a private theme opens a ThemeSpace window, where its owner can send your
+app that one theme. Your app never gets access to their account. If your pages
+send `Cross-Origin-Opener-Policy`, use `same-origin-allow-popups`; the stricter
+`same-origin` cuts the window off from your app.
 
 ## Working on it
 

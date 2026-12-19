@@ -9277,6 +9277,33 @@ body {
   color: var(--destructive);
 }
 
+.device-card .theme-code {
+  white-space: nowrap;
+}
+.hand-over-colors {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.hand-over-colors small {
+  display: grid;
+  flex: 0 0 64px;
+  align-items: center;
+  padding-left: 12px;
+  color: var(--app-muted);
+  font-size: 13px;
+}
+.hand-over-colors > div {
+  display: flex;
+  height: 36px;
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+}
+.hand-over-colors span {
+  flex: 1;
+}
+
 /* Theme codes */
 .theme-code {
   font-family: var(--app-mono);

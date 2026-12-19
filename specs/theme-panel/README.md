@@ -44,7 +44,10 @@ imported from `web/lib` and bundled, as the CLI does: one implementation.
   that, so a private theme stays unreadable from another site.
 - **A published theme's card says "Add"** until it's added. The Rust panels don't
   say so yet.
-- Accounts come later: until then a private code says it's private.
+- **Private codes:** when a code opens nothing, the panel offers to get it from
+  ThemeSpace, where its owner can hand over that one theme. How is in slice 10. It
+  needs a browser page (`http` or `https`), so it isn't offered in other shells.
+- Signing in to see all your saved themes comes later.
 
 ## Accessibility
 

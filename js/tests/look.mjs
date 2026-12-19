@@ -25,6 +25,14 @@ const site = createServer((request, response) => {
       .writeHead(status, { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" })
       .end(JSON.stringify(body));
   if (broken) return send(503, {});
+  // Stands in for the page where an owner hands over a private theme.
+  if (url.pathname === "/open/BCDFGHJK") {
+    const theme = { ...structuredClone(presets[8]), id: "secret", name: "Secret", author: "Ada" };
+    const give = (code) => `opener.postMessage(${JSON.stringify({ type: "themespace:theme", code, theme })},${JSON.stringify(url.searchParams.get("to"))});window.close()`;
+    return response
+      .writeHead(200, { "Content-Type": "text/html" })
+      .end(`<button onclick='${give("BCDFGHJK")}'>Send</button><button onclick="window.close()">Cancel</button>`);
+  }
   const found = published.find((p) => url.pathname.endsWith(p.code));
   if (url.pathname === "/api/themes")
     return setTimeout(() => send(200, { themes: published.filter((p) => p.theme.name.toLowerCase().includes(url.searchParams.get("q") ?? "")) }), 400);
@@ -125,6 +133,25 @@ try {
     await page.getByLabel("Code", { exact: true }).fill("bbbb-bbbb");
     await button("Add").click();
     await says("No theme has the code BBBB-BBBB, or it's private.");
+    // A private one comes from a ThemeSpace window, if its owner sends it.
+    await page.getByLabel("Code", { exact: true }).fill("bcdf-ghjk");
+    await button("Add").click();
+    await button("Get it from ThemeSpace").waitFor();
+    await shot("8private");
+    const inWindow = async (name) => {
+      const [popup] = await Promise.all([page.waitForEvent("popup"), button("Get it from ThemeSpace").click()]);
+      await popup.getByRole("button", { name }).click().catch((e) => assert.match(String(e), /closed/));
+    };
+    await inWindow("Cancel");
+    await says("Nothing was added.");
+    await button("Add").click();
+    await inWindow("Send");
+    await says("Now using Secret.");
+    await button("More for Secret").click();
+    await page.getByRole("menuitem", { name: "Copy code BCDF-GHJK" }).waitFor();
+    await page.getByRole("menuitem", { name: "Remove" }).click();
+    await button("Use Afterglow for dark").click();
+    await button("Add theme").click();
     broken = true;
     await button("Explore").click();
     await says("couldn't answer");

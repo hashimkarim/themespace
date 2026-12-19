@@ -20,7 +20,15 @@ export {
   type Draft,
   type Role,
 } from "./core/draft";
-export { defaultServer, explore, lookUp, type Found } from "./core/online";
+export {
+  canOpenPrivate,
+  defaultServer,
+  explore,
+  lookUp,
+  NoTheme,
+  openPrivate,
+  type Found,
+} from "./core/online";
 export {
   add,
   builtIn,

@@ -1,7 +1,7 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { readCode, showCode } from "../../../web/lib/codes";
 import { parseTheme, presets, type Theme } from "../../../web/lib/theme";
-import { explore, lookUp, type Found } from "../core/online";
+import { canOpenPrivate, explore, lookUp, NoTheme, openPrivate, type Found } from "../core/online";
 import { add, builtIn, loadThemes, search, type Settings } from "../core/settings";
 import { Cards, type Card } from "./cards";
 import type { MenuItem } from "./menu";
@@ -46,34 +46,53 @@ export function Browser({
       here = false;
     };
   }, []);
+  // Adding can take a while, and the settings may change meanwhile.
+  const latest = useRef(settings);
+  latest.current = settings;
+  const [locked, setLocked] = useState<string>(),
+    leaving = useRef<AbortController>(null);
+  useEffect(() => {
+    leaving.current = new AbortController();
+    return () => leaving.current?.abort();
+  }, []);
   const published = useExplore(tab === "explore", query, server);
 
   /** Adds what was typed: a code, or a theme's JSON. */
-  async function submit() {
+  async function find(): Promise<{ theme: Theme; code?: string }> {
     const text = entry.trim();
+    // A link to a theme ends in its code.
+    const code = readCode(text.replace(/^https?:\/\/.*\/(?=[^/]+\/*$)/i, "").replace(/\/+$/, ""));
+    if (code) {
+      const theme = await builtIn(code);
+      if (theme) return { theme };
+      if (online) return lookUp(code, server);
+      throw new Error(`This app has no theme with the code ${showCode(code)}.`);
+    }
+    if (text.startsWith("{")) return { theme: readFile(text) };
+    throw new Error(
+      "That isn't a theme code or a theme's JSON. Codes are 5 or 8 letters without vowels, like SHJLK or KQMX-HTZR.",
+    );
+  }
+  async function use(finding: Promise<{ theme: Theme; code?: string } | null>) {
+    const here = leaving.current!.signal;
     onMessage(undefined);
+    setLocked(undefined);
     setWaiting(true);
     try {
-      // A link to a theme ends in its code.
-      const code = readCode(text.replace(/^https?:\/\/.*\/(?=[^/]+\/*$)/i, "").replace(/\/+$/, ""));
-      let found: { theme: Theme; code?: string };
-      if (code) {
-        const theme = await builtIn(code);
-        if (theme) found = { theme };
-        else if (online) found = await lookUp(code, server);
-        else throw new Error(`This app has no theme with the code ${showCode(code)}.`);
-      } else if (text.startsWith("{")) found = { theme: readFile(text) };
-      else
-        throw new Error(
-          "That isn't a theme code or a theme's JSON. Codes are 5 or 8 letters without vowels, like SHJLK or KQMX-HTZR.",
-        );
-      const added = add(settings, found.theme, found.code, await loadThemes().catch(() => []));
-      setSettings(added.settings);
-      onDone(`Now using ${added.theme.name}.`);
+      const [found, all] = [await finding, await loadThemes().catch(() => [])];
+      if (here.aborted) return;
+      if (found) {
+        const added = add(latest.current, found.theme, found.code, all);
+        setSettings(added.settings);
+        return onDone(`Now using ${added.theme.name}.`);
+      }
+      onMessage({ text: "Nothing was added." });
     } catch (error) {
+      if (here.aborted) return;
       onMessage({ text: (error as Error).message, problem: true });
-      setWaiting(false);
+      if (error instanceof NoTheme && canOpenPrivate()) setLocked(error.code);
     }
+    setWaiting(false);
   }
 
   const mine = settings.added.map((a) => a.theme);
@@ -101,7 +120,7 @@ export function Browser({
         className="tsp-row tsp-entry"
         onSubmit={(event) => {
           event.preventDefault();
-          if (entry.trim() && !waiting) void submit();
+          if (entry.trim() && !waiting) void use(find());
         }}
       >
         <label htmlFor={id}>Code</label>
@@ -115,6 +134,7 @@ export function Browser({
           spellCheck={false}
           onChange={(event) => {
             setEntry(event.target.value);
+            setLocked(undefined);
             onMessage(undefined);
           }}
         />
@@ -123,6 +143,18 @@ export function Browser({
         </button>
       </form>
       {message}
+      {locked && (
+        <div className="tsp-row">
+          <span>Is it one of your private themes?</span>
+          <button
+            type="button"
+            className="tsp-button"
+            onClick={() => void use(openPrivate(locked, server, leaving.current!.signal))}
+          >
+            Get it from ThemeSpace
+          </button>
+        </div>
+      )}
       <div className="tsp-heading">
         <div className="tsp-tabs" role="group" aria-label="Which themes to show">
           {(Object.keys(tabs) as Tab[])
@@ -135,6 +167,7 @@ export function Browser({
                 onClick={() => {
                   setTab(key);
                   setShown(pageSize);
+                  setLocked(undefined);
                   onMessage(undefined);
                 }}
               >

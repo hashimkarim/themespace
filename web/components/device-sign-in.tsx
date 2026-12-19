@@ -98,8 +98,8 @@ export function DeviceSignIn({
     enter: "Sign in a device",
     checking: "Checking the code",
     review: "Is this your code?",
-    approved: "Your terminal is signed in",
-    denied: "Sign-in refused",
+    approved: "Signed in",
+    denied: "You turned it down",
   }[name ? step : "enter"];
   const back = `/device${code ? `?user_code=${encodeURIComponent(code)}` : ""}`;
 
@@ -120,9 +120,9 @@ export function DeviceSignIn({
         {!name ? (
           <>
             <p>
-              The ThemeSpace command line wants to read your saved themes. Sign
-              in to ThemeSpace first, then check that this code matches your
-              terminal.
+              The ThemeSpace command line wants to read your saved themes and
+              fonts. Sign in to ThemeSpace first, then check that this code
+              matches your terminal.
             </p>
             {code && <p className="device-code">{shown(code)}</p>}
             <div className="device-actions">
@@ -167,7 +167,11 @@ export function DeviceSignIn({
             />
             {note}
             <div className="device-actions">
-              <Button type="submit" disabled={code.length < 8}>
+              <Button
+                type="submit"
+                className="w-full"
+                disabled={code.length < 8}
+              >
                 Continue
               </Button>
             </div>
@@ -177,9 +181,11 @@ export function DeviceSignIn({
             <p className="device-code">{shown(code)}</p>
             <p>
               Approve it only if your terminal shows the same code right now.
-              That terminal can then read the themes and fonts saved by{" "}
-              <strong>{name}</strong>. It can&apos;t change them or your
-              account.
+              That terminal can then read your saved themes and fonts. It
+              can&apos;t change them or your account.
+            </p>
+            <p>
+              You&apos;re signed in as <strong>{name}</strong>.
             </p>
             {note}
             <div className="device-actions">
@@ -197,7 +203,8 @@ export function DeviceSignIn({
           </>
         ) : step === "approved" ? (
           <p className="device-wait">
-            <Check size={18} /> You can close this page and go back to it.
+            <Check size={18} /> You can close this page and go back to your
+            terminal.
           </p>
         ) : (
           <p>

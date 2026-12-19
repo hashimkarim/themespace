@@ -6,8 +6,8 @@ use serde_json::{Map, Value};
 use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 use crate::{
-    Appearance, Color, Error, FontPack, Fonts, Palette, Parent, Style, Theme,
-    colors::can_override, style,
+    Appearance, Color, Error, FontPack, Fonts, Palette, Parent, Style, Theme, colors::can_override,
+    style,
 };
 
 type Result<T> = std::result::Result<T, Error>;
@@ -286,7 +286,12 @@ pub(crate) fn theme(value: &Value) -> Result<Theme> {
     let code_size = size.clamp(*style::CODE_SIZE.start(), *style::CODE_SIZE.end());
     let style = Style {
         size,
-        code_size: number_or(given(s, "codeSize"), code_size, &style::CODE_SIZE, "code size")?,
+        code_size: number_or(
+            given(s, "codeSize"),
+            code_size,
+            &style::CODE_SIZE,
+            "code size",
+        )?,
         radius: number(s.get("radius"), &style::RADIUS, "radius")?,
         spacing: number(s.get("spacing"), &style::SPACING, "spacing")?,
         shadow: number(s.get("shadow"), &style::SHADOW, "shadow")?,

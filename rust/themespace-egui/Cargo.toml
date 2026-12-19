@@ -1,0 +1,20 @@
+[package]
+name = "themespace-egui"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+description = "ThemeSpace themes and a ready-made appearance panel for egui."
+repository = "https://github.com/hashimkarim/themespace"
+homepage = "https://themespace.app"
+keywords = ["egui", "theme", "dark-mode", "gui"]
+
+[dependencies]
+egui = { version = "0.38", default-features = false }
+themespace = { version = "0.1.0", path = "../themespace" }
+
+[dev-dependencies]
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11", "persistence"] }
+egui_kittest = { version = "0.38", features = ["wgpu"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde_json = "1"

@@ -16,6 +16,7 @@ import {
 const contrasts = [50, 73, 100, 137, 200];
 
 /** The same edits every run, so the files only change when the rules do. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- these edits break the type on purpose
 const cases: [name: string, edit: (theme: Record<string, any>) => unknown][] = [
   ["as it is", (t) => t],
   ["not an object", () => []],

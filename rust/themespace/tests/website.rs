@@ -65,6 +65,7 @@ fn a_mode_the_theme_lacks_falls_back_to_the_one_it_has() {
     let mut settings = Settings {
         mode: Mode::Light,
         theme: Theme::from_json(&json.to_string()).unwrap(),
+        ..Settings::default()
     };
     assert_eq!(settings.appearance(false), Appearance::Dark);
     settings.theme = Theme::built_in()[0].clone();

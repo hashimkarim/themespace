@@ -171,7 +171,10 @@ pub(crate) fn resolve(p: &Palette, appearance: Appearance, contrast: f64) -> Col
         let text = |color: Color| c.background.mix(color, base).mix(target, boost);
         let foreground = text(c.foreground);
         let (muted, comment) = (text(c.muted), text(c.syntax_comment));
-        c.border = c.background.mix(c.border, base).mix(foreground, boost / 4.0);
+        c.border = c
+            .background
+            .mix(c.border, base)
+            .mix(foreground, boost / 4.0);
         c.foreground = foreground;
         c.muted = muted;
         c.syntax_comment = comment;

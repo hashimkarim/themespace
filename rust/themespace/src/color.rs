@@ -77,6 +77,8 @@ impl FromStr for Color {
         if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(());
         }
-        u32::from_str_radix(digits, 16).map(Self::hex).map_err(|_| ())
+        u32::from_str_radix(digits, 16)
+            .map(Self::hex)
+            .map_err(|_| ())
     }
 }

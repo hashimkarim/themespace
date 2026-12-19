@@ -2,6 +2,7 @@
 
 mod color;
 mod colors;
+mod controls;
 mod parse;
 mod settings;
 
@@ -12,6 +13,7 @@ use serde_json::Value;
 
 pub use color::Color;
 pub use colors::Colors;
+pub use controls::{CONTROLS, Control};
 pub use settings::{Mode, Settings};
 
 /// Why a theme file was refused, in words for the person who chose it.

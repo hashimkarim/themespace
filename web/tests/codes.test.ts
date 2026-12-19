@@ -8,6 +8,7 @@ import {
   showCode,
 } from "../lib/codes";
 import { catalogFrom, type Scheme } from "../lib/catalog-source";
+import { shippedCode } from "../lib/shipped-code";
 import { shipped, shippedCodes } from "../lib/shipped-codes";
 import { contrast, parseTheme, presets } from "../lib/theme";
 
@@ -49,7 +50,7 @@ test("every shipped theme has its own code and ID", async () => {
   assert.equal(new Set(shipped.map((t) => t.id)).size, shipped.length);
   // The site works out a shipped theme's code from that theme alone.
   for (const theme of shipped)
-    assert.equal(codes.get(await codeFor(canonical(theme))), theme);
+    assert.equal(codes.get(await shippedCode(theme)), theme);
 });
 
 test("catalogue themes are valid, credited and readable", () => {

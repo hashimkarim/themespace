@@ -95,13 +95,8 @@ import {
 } from "@/lib/color-tools";
 import { importNativeTheme } from "@/lib/importers";
 import type { PublishedTheme } from "@/lib/store";
-import {
-  canonical,
-  codeFor,
-  readCode,
-  showCode,
-  type Access,
-} from "@/lib/codes";
+import { canonical, readCode, showCode, type Access } from "@/lib/codes";
+import { shippedCode } from "@/lib/shipped-code";
 import {
   attachFonts,
   fontRoleLabels,
@@ -274,7 +269,7 @@ function CodeButton({
   useEffect(() => {
     if (entry.code) return;
     let current = true;
-    void codeFor(canonical(entry.theme)).then(
+    void shippedCode(entry.theme).then(
       (code) => current && setOwn({ id: entry.id, code }),
     );
     return () => {

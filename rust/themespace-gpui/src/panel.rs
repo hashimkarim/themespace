@@ -338,7 +338,8 @@ impl AppearancePanel {
                 Err(error) => error.to_string(),
             }
         } else {
-            "That isn't a theme code. Codes are five letters, like SHJLK.".to_owned()
+            "That isn't a theme code or a theme's JSON. Codes are five letters, like SHJLK."
+                .to_owned()
         };
         self.message = Some(Message::Problem(problem.into()));
         cx.notify();
@@ -773,7 +774,7 @@ impl AppearancePanel {
                 .on_click(cx.listener(move |this, _, _, cx| this.change(cx, |s| s.mode = value)))
                 .test_support()
         });
-        div().grid().grid_cols(3).gap_3().children(tiles)
+        div().grid().grid_cols(3).gap_2().children(tiles)
     }
 
     fn slider_rows(&self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
@@ -969,7 +970,11 @@ impl AppearancePanel {
             (Appearance::Dark, "Dark", "themespace-edit-dark"),
         ]
         .into_iter()
-        .filter(|(a, ..)| editor.draft.theme().palette(*a).is_some())
+        // A theme with one half has nothing to switch to.
+        .filter(|_| {
+            let theme = editor.draft.theme();
+            theme.palette(Appearance::Light).is_some() && theme.palette(Appearance::Dark).is_some()
+        })
         .map(|(appearance, label, id)| {
             Button::new(id)
                 .label(label)

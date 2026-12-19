@@ -167,7 +167,7 @@ fn a_code_or_json_adds_a_theme_and_a_wrong_one_is_explained(cx: &mut TestAppCont
         app.click("Add", cx);
         assert!(app.shows(then, cx), "never saw {then:?}");
     };
-    let wrong = "That isn't a theme code. Codes are five letters, like SHJLK.";
+    let wrong = "That isn't a theme code or a theme's JSON. Codes are five letters, like SHJLK.";
     add("hello", wrong, cx);
     let refused = "Unsupported theme version. Choose a ThemeSpace version 1 JSON file.";
     add("{}", refused, cx);

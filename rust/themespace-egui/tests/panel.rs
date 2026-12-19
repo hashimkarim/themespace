@@ -161,7 +161,9 @@ fn a_code_or_json_adds_a_theme_and_a_wrong_one_is_explained() {
         click(h, "Add");
     };
     add(&mut h, "hello");
-    h.get_by_label("That isn't a theme code. Codes are five letters, like SHJLK.");
+    h.get_by_label(
+        "That isn't a theme code or a theme's JSON. Codes are five letters, like SHJLK.",
+    );
     add(&mut h, "{}");
     h.get_by_label("Unsupported theme version. Choose a ThemeSpace version 1 JSON file.");
     assert_eq!(h.state().settings.added(), []);

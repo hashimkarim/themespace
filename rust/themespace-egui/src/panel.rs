@@ -271,7 +271,7 @@ impl AppearancePanel {
         let visuals = ui.visuals();
         let corner = visuals.window_corner_radius.nw.min(12);
         let edge = if card.hovered() || card.has_focus() {
-            visuals.widgets.hovered.bg_stroke
+            Stroke::new(1.0, visuals.weak_text_color())
         } else {
             visuals.widgets.noninteractive.bg_stroke
         };
@@ -567,7 +567,7 @@ impl AppearancePanel {
                 }
             } else {
                 Message::Problem(
-                    "That isn't a theme code. Codes are five letters, like SHJLK.".to_owned(),
+                    "That isn't a theme code or a theme's JSON. Codes are five letters, like SHJLK.".to_owned(),
                 )
             });
             return;
@@ -679,7 +679,14 @@ impl AppearancePanel {
             };
             heading(ui, title);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                save = ui.button("Save theme").clicked();
+                let colors = settings.colors(match ui.visuals().dark_mode {
+                    true => Appearance::Dark,
+                    false => Appearance::Light,
+                });
+                let text =
+                    RichText::new("Save theme").color(crate::color32(colors.accent_foreground));
+                let button = egui::Button::new(text).fill(crate::color32(colors.accent_fill));
+                save = ui.add(button).clicked();
                 cancel = ui.button("Cancel").clicked();
             });
         });
@@ -695,11 +702,16 @@ impl AppearancePanel {
             )
             .labelled_by(label);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                // A theme with one half has nothing to switch to.
+                if [Appearance::Light, Appearance::Dark]
+                    .iter()
+                    .any(|a| draft.theme().palette(*a).is_none())
+                {
+                    return;
+                }
                 // Right to left, so last comes first.
                 for (other, label) in [(Appearance::Dark, "Dark"), (Appearance::Light, "Light")] {
-                    if draft.theme().palette(other).is_some()
-                        && ui.selectable_label(appearance == other, label).clicked()
-                    {
+                    if ui.selectable_label(appearance == other, label).clicked() {
                         appearance = other;
                     }
                 }
@@ -812,7 +824,7 @@ fn added(settings: &Settings, id: &str) -> Message {
 fn card_menu(ui: &mut Ui, settings: &Settings, theme: &Theme) -> Option<Act> {
     let mut act = None;
     ui.visuals_mut().button_frame = false;
-    let menu = ui.menu_button("…", |ui| {
+    let menu = ui.menu_button("     ", |ui| {
         let own = settings.added().iter().any(|a| a.theme.id == theme.id);
         if own && ui.button("Edit").clicked() {
             act = Some(Act::Edit);
@@ -832,6 +844,13 @@ fn card_menu(ui: &mut Ui, settings: &Settings, theme: &Theme) -> Option<Act> {
             act = Some(Act::Remove);
         }
     });
+    // Painted, because a font's "…" sits on the baseline.
+    let middle = menu.response.rect.center();
+    for x in [-4.5, 0.0, 4.5] {
+        let color = ui.visuals().text_color();
+        ui.painter()
+            .circle_filled(middle + vec2(x, 0.0), 1.3, color);
+    }
     let label = format!("More for {}", theme.name);
     menu.response
         .widget_info(|| WidgetInfo::labeled(Kind::Button, true, &label));
@@ -844,7 +863,7 @@ fn heading(ui: &mut Ui, text: &str) {
 
 /// System, light and dark, each a picture of the themes chosen for it.
 fn modes(ui: &mut Ui, settings: &mut Settings) {
-    let gap = 10.0;
+    let gap = 8.0;
     let width = (ui.available_width() - gap * 2.0) / 3.0;
     let picture = (width * 0.56).min(140.0);
     let height = picture + 38.0;
@@ -880,7 +899,7 @@ fn mode_tile(
     let edge = if selected {
         Stroke::new(2.0, visuals.hyperlink_color)
     } else if tile.hovered() || tile.has_focus() {
-        visuals.widgets.hovered.bg_stroke
+        Stroke::new(1.0, visuals.weak_text_color())
     } else {
         visuals.widgets.noninteractive.bg_stroke
     };

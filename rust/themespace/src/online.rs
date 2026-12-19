@@ -23,7 +23,9 @@ pub fn by_code(server: &str, code: &str) -> Result<Found, Error> {
     let code = read_code(code).ok_or_else(|| Error("That isn't a theme code.".to_owned()))?;
     match get(server, &format!("/api/codes/{code}"), &[])? {
         Some(answer) => found(&answer).ok_or_else(unreadable),
-        None => Err(Error(format!("No theme has the code {code}."))),
+        None => Err(Error(format!(
+            "No theme has the code {code}, or it's private."
+        ))),
     }
 }
 

@@ -115,12 +115,12 @@ try {
     await delay(250);
   assert.ok(started, output);
   let response = await fetch(origin + "/api/session");
-  const face = await fetch(
-    origin + "/typefaces/lora-latin-wght-normal.woff2",
-  );
+  const face = await fetch(origin + "/typefaces/lora-latin-wght-normal.woff2");
   assert.equal(face.status, 200, "Typefaces are served by the site itself");
   assert.equal(
-    Buffer.from(await face.arrayBuffer()).subarray(0, 4).toString(),
+    Buffer.from(await face.arrayBuffer())
+      .subarray(0, 4)
+      .toString(),
     "wOF2",
   );
   assert.equal(response.status, 200);
@@ -239,11 +239,11 @@ try {
   assert.deepEqual(saved.theme, source);
   assert.match(response.headers.get("cache-control") ?? "", /no-store/);
   const versions = await Promise.all(
-    Array.from({ length: 4 }, async () => {
+    Array.from({ length: 4 }, async (_, i) => {
       const r = await fetch(origin + "/api/themes", {
         method: "POST",
         headers,
-        body: JSON.stringify(source),
+        body: JSON.stringify({ ...source, description: `Edit ${i}` }),
       });
       assert.equal(r.status, 201);
       return (await json(r)) as {
@@ -254,7 +254,18 @@ try {
     }),
   );
   assert.deepEqual(versions.map((v) => v.version).sort(), [1, 2, 3, 4]);
-  const first = versions.find((v) => v.version === 1)!;
+  const first = versions.find((v) => v.version === 1)!,
+    newest = versions.find((v) => v.version === 4)!;
+  response = await fetch(origin + "/api/themes", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(newest.theme),
+  });
+  assert.equal(
+    (await json(response)).version,
+    4,
+    "Publishing the same theme again adds no version",
+  );
   const edited = structuredClone(source);
   edited.modes.dark!.accent = "#ff0000";
   response = await fetch(origin + "/api/draft", {
@@ -266,42 +277,30 @@ try {
   response = await fetch(origin + "/api/themes/" + first.id);
   assert.deepEqual(
     (await json(response)).theme,
-    source,
+    first.theme,
     "Published snapshots remain immutable",
   );
   response = await fetch(origin + "/api/themes");
   const catalog = await json(response);
-  assert.ok(
-    (catalog.themes as { id: string }[]).some((item) => item.id === first.id),
+  const entries = (
+    catalog.themes as { id: string; theme: typeof source; code: string }[]
+  ).filter((item) => item.theme.id === source.id);
+  assert.deepEqual(
+    entries.map((item) => item.id),
+    [newest.id],
+    "Explore lists the newest version",
   );
-  const listed = (catalog.themes as { id: string; code: string }[]).find(
-    (item) => item.id === first.id,
-  )!;
+  const listed = entries[0];
   assert.match(listed.code, /^[B-DF-HJ-NP-TV-Z]{5}$/);
-  // A code opens the exact theme, for anyone, however it's typed.
+  // A code opens the theme, for anyone as it's public, however it's typed.
   const spaced = `${listed.code.slice(0, 2)}-${listed.code.slice(2)}`;
   response = await fetch(origin + "/api/codes/" + spaced.toLowerCase());
-  assert.deepEqual(await json(response), { code: listed.code, theme: source });
-  response = await fetch(origin + "/api/codes", {
-    method: "POST",
-    body: JSON.stringify(edited),
+  assert.deepEqual(await json(response), {
+    code: listed.code,
+    theme: newest.theme,
+    access: "public",
+    mine: false,
   });
-  assert.equal(response.status, 401, "Making a code needs an account");
-  const coded = [];
-  for (let i = 0; i < 2; i++) {
-    response = await fetch(origin + "/api/codes", {
-      method: "POST",
-      headers,
-      body: JSON.stringify(edited),
-    });
-    coded.push((await json(response)).code as string);
-  }
-  assert.equal(coded[0], coded[1], "The same theme keeps its code");
-  assert.notEqual(coded[0], listed.code);
-  response = await fetch(origin + "/api/codes/" + coded[0]);
-  assert.deepEqual((await json(response)).theme, edited);
-  response = await fetch(origin + "/themes/" + coded[0]);
-  assert.equal(response.status, 200);
   for (const missing of ["BBBBB", "nope"])
     assert.equal(
       (await fetch(origin + "/api/codes/" + missing)).status,
@@ -314,7 +313,7 @@ try {
         await fetch(origin + "/api/themes?q=" + encodeURIComponent(q)),
       )) as { themes: unknown[] }
     ).themes.length;
-  assert.equal(await search(source.name.toUpperCase()), 4);
+  assert.equal(await search(source.name.toUpperCase()), 1);
   assert.equal(await search("%"), 0, "Wildcards are plain text");
   // Font packs publish like themes: versioned, and never changed afterwards.
   const pack = starterPacks[0];
@@ -533,15 +532,15 @@ try {
   assert.equal((await collect(code)).status, 400, "A code works once");
   const device = { Authorization: `Bearer ${token}` };
   response = await fetch(origin + "/api/session", { headers: device });
-  assert.equal(
-    ((await json(response)).user as { id: string }).id,
-    account.id,
-  );
+  assert.equal(((await json(response)).user as { id: string }).id, account.id);
   response = await fetch(origin + "/api/library", { headers: device });
   assert.equal(response.status, 200);
   assert.equal(((await json(response)).items as unknown[]).length, 1);
   for (const [path, init] of [
-    [itemURL, { method: "PUT", body: JSON.stringify({ item: pack, revision: null }) }],
+    [
+      itemURL,
+      { method: "PUT", body: JSON.stringify({ item: pack, revision: null }) },
+    ],
     [itemURL + "?revision=1", { method: "DELETE" }],
     [origin + "/api/draft", {}],
     [origin + "/api/draft", { method: "PUT", body: JSON.stringify(source) }],
@@ -565,10 +564,152 @@ try {
       );
     }
   }
+  // A saved theme's code opens it for its owner; sharing decides who else.
+  const mine = {
+    ...structuredClone(source),
+    id: "mine-" + crypto.randomUUID(),
+    name: "Mine " + crypto.randomUUID(),
+  };
+  let savedRevision: number | null = null;
+  const saveMine = async (description: string) => {
+    const r = await fetch(`${origin}/api/library/theme/${mine.id}`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({
+        item: { ...mine, description },
+        revision: savedRevision,
+      }),
+    });
+    assert.equal(r.status, 200, await r.clone().text());
+    savedRevision = (await json(r)).revision as number;
+  };
+  const sharing = async () =>
+    (
+      (await json(await fetch(origin + "/api/library", { headers }))).items as {
+        id: string;
+        sharing: { code: string; access: string; changed: boolean };
+      }[]
+    ).find((i) => i.id === mine.id)!.sharing;
+  const setAccess = (
+    access: string,
+    with_: Record<string, string> = headers,
+    id = mine.id,
+  ) =>
+    fetch(`${origin}/api/sharing/${id}`, {
+      method: "PUT",
+      headers: with_,
+      body: JSON.stringify({ access }),
+    });
+  const other = { Cookie: otherCookie };
+  await saveMine("One");
+  const { code: myCode, access, changed } = await sharing();
+  assert.deepEqual([access, changed], ["private", false]);
+  const opened = async (with_: Record<string, string> = {}) => {
+    const r = await fetch(origin + "/api/codes/" + myCode, { headers: with_ });
+    const data = (await json(r)) as {
+      theme?: { description: string };
+      error?: string;
+    };
+    return data.theme?.description ?? r.status;
+  };
+  const pageStatus = async (path: string, with_: Record<string, string> = {}) =>
+    (await fetch(origin + path, { headers: with_ })).status;
+  assert.equal(await opened({ Cookie: cookie }), "One");
+  assert.equal(
+    await opened(device),
+    "One",
+    "A signed-in device can use it too",
+  );
+  assert.equal(await opened(), 404);
+  assert.equal(await opened(other), 404, "A code isn't permission");
+  assert.equal(await pageStatus("/themes/" + myCode, { Cookie: cookie }), 200);
+  assert.equal(await pageStatus("/themes/" + myCode), 404);
+  const refusal = async (code: string) =>
+    (await fetch(origin + "/api/codes/" + code)).text();
+  assert.equal(
+    await refusal(myCode),
+    await refusal("BBBBB"),
+    "A private code looks like one nobody has",
+  );
+  // Only the owner, from the site, can change it.
+  assert.equal((await setAccess("public", {})).status, 401);
+  assert.equal((await setAccess("public", device)).status, 401);
+  assert.equal(
+    (await setAccess("public", { ...headers, Origin: "https://evil.example" }))
+      .status,
+    403,
+  );
+  assert.equal((await setAccess("public", other)).status, 404);
+  assert.equal((await setAccess("everyone")).status, 400);
+  assert.equal((await setAccess("code", headers, "absent")).status, 404);
+  // Anyone with the code: edits wait until they're shared, and it isn't listed.
+  response = await setAccess("code");
+  assert.deepEqual(await json(response), {
+    code: myCode,
+    access: "code",
+    changed: false,
+  });
+  assert.equal(await opened(), "One");
+  assert.equal(await search(mine.name), 0);
+  await saveMine("Two");
+  assert.equal(await opened(), "One");
+  assert.equal((await sharing()).changed, true);
+  await setAccess("code");
+  assert.equal(await opened(), "Two");
+  // Public: on Explore, until it's private again.
+  await setAccess("public");
+  assert.equal(await search(mine.name), 1);
+  const publicId = (
+    (await json(
+      await fetch(origin + "/api/themes?q=" + encodeURIComponent(mine.name)),
+    )) as { themes: { id: string; code: string }[] }
+  ).themes[0];
+  assert.equal(publicId.code, myCode, "The code stays the same");
+  assert.equal(await pageStatus("/api/themes/" + publicId.id), 200);
+  await setAccess("private");
+  assert.equal(await search(mine.name), 0);
+  for (const path of ["/api/themes/", "/themes/"])
+    assert.equal(await pageStatus(path + publicId.id), 404, path);
+  assert.equal(await opened(), 404);
+  assert.equal(await opened({ Cookie: cookie }), "Two");
+  // Deleting a shared theme closes it; saving it again brings its code back.
+  await setAccess("public");
+  assert.equal(await opened(), "Two");
+  response = await fetch(
+    `${origin}/api/library/theme/${mine.id}?revision=${savedRevision}`,
+    { method: "DELETE", headers },
+  );
+  assert.equal(response.status, 200);
+  assert.equal(await opened(), 404);
+  assert.equal(await opened({ Cookie: cookie }), 404);
+  assert.equal(await search(mine.name), 0);
+  savedRevision = null;
+  await saveMine("Three");
+  assert.deepEqual(await sharing(), {
+    code: myCode,
+    access: "private",
+    changed: false,
+  });
+  // Trying codes one after another is slowed down, for that address only.
+  const guess = async (address: string, code = "BBBBB") =>
+    (
+      await fetch(origin + "/api/codes/" + code, {
+        headers: { "CF-Connecting-IP": address, "X-Real-IP": address },
+      })
+    ).status;
+  const guesses = [];
+  for (let i = 0; i < 31; i++) guesses.push(await guess("192.0.2.50"));
+  assert.equal(guesses[29], 404);
+  assert.equal(guesses[30], 429);
+  assert.equal(await guess("192.0.2.51"), 404);
   response = await fetch(origin + "/api/library", {
     headers: { Cookie: cookie, Authorization: "Bearer wrong" },
   });
-  assert.equal(response.status, 401, "A bad token never falls back to a cookie");
+  assert.equal(
+    response.status,
+    401,
+    "A bad token never falls back to a cookie",
+  );
   response = await fetch(origin + "/api/session", {
     method: "DELETE",
     headers: device,

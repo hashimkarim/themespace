@@ -8,16 +8,14 @@ import {
   valid,
 } from "@/lib/store";
 import { parseLibraryItem, type LibraryKind } from "@/lib/library";
+import { unshare } from "@/lib/theme-codes";
 import type { Theme } from "@/lib/theme";
 export const dynamic = "force-dynamic";
 const LIMIT = 200;
 type Context = { params: Promise<{ kind: string; id: string }> };
 async function address({ params }: Context) {
   const { kind, id } = await params;
-  if (
-    (kind !== "theme" && kind !== "fonts") ||
-    !/^[a-z0-9-]{1,100}$/.test(id)
-  )
+  if ((kind !== "theme" && kind !== "fonts") || !/^[a-z0-9-]{1,100}$/.test(id))
     throw new ApiError("This preset could not be found.", 404);
   return { kind: kind as LibraryKind, id };
 }
@@ -35,8 +33,7 @@ export async function PUT(request: Request, context: Context) {
     const item = valid(() => parseLibraryItem(kind, raw?.item));
     if (item.id !== id) throw new ApiError("The preset ID doesn't match.", 400);
     if (kind === "theme") checkTargets(item as Theme);
-    const revision =
-      typeof raw?.revision === "number" ? raw.revision : null;
+    const revision = typeof raw?.revision === "number" ? raw.revision : null;
     const row =
       revision === null
         ? await db
@@ -60,14 +57,7 @@ export async function PUT(request: Request, context: Context) {
             .prepare(
               "UPDATE library_items SET body = ?, revision = revision + 1, updated_at = ? WHERE owner_id = ? AND kind = ? AND item_id = ? AND revision = ? RETURNING revision",
             )
-            .bind(
-              JSON.stringify(item),
-              now,
-              user.userId,
-              kind,
-              id,
-              revision,
-            )
+            .bind(JSON.stringify(item), now, user.userId, kind, id, revision)
             .first<{ revision: number }>();
     if (!row) {
       const count = await db
@@ -98,8 +88,8 @@ export async function DELETE(request: Request, context: Context) {
       )
       .bind(user.userId, kind, id, revision)
       .first<{ revision: number }>();
-    if (!row)
-      throw new ApiError("This preset changed somewhere else.", 409);
+    if (!row) throw new ApiError("This preset changed somewhere else.", 409);
+    if (kind === "theme") await unshare(user.userId, id);
     return Response.json({ deleted: true });
   } catch (error) {
     return apiFailure(error);

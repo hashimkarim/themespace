@@ -5,7 +5,7 @@ import { readCode } from "../../web/lib/codes";
 import { parseTheme, presets, slugify, type Theme } from "../../web/lib/theme";
 import { apps, type App, type Mode } from "./apps";
 import { applied, applyPlan, modeFor, realSystem, undo, type Undone } from "./apply";
-import { accountName, logIn, logOut, savedLogin, type Code } from "./auth";
+import { accountName, logIn, logOut, savedLogin, withToken, type Code } from "./auth";
 import { chooseApps, readPick } from "./choose";
 
 declare const __VERSION__: string;
@@ -93,7 +93,13 @@ async function find(name: string, server: string): Promise<Theme> {
   if (starter) return starter;
   const code = readCode(id);
   if (code) {
-    const response = await send(new URL(`/api/codes/${code}`, server));
+    // Your private themes open with your sign-in, sent only to its own server.
+    const login = await savedLogin(await realSystem());
+    const own = login && new URL(login.server).origin === new URL(server).origin;
+    const response = await send(
+      new URL(`/api/codes/${code}`, server),
+      own ? withToken(login) : undefined,
+    );
     if (response.ok)
       return parseTheme(((await response.json()) as { theme: unknown }).theme);
     if (response.status !== 404)
@@ -103,7 +109,11 @@ async function find(name: string, server: string): Promise<Theme> {
     matches(theme, key),
   );
   if (!found)
-    throw new Problem(`There's no theme called "${name}". Try: themespace list`);
+    throw new Problem(
+      code
+        ? `There's no theme called "${name}", and no code you can open. If it's your private theme, sign in: themespace login`
+        : `There's no theme called "${name}". Try: themespace list`,
+    );
   return found.theme;
 }
 async function ask(question: string): Promise<string> {

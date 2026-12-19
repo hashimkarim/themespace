@@ -30,7 +30,7 @@ async function save(s: System, login: Login) {
   await rename(temporary, path);
 }
 
-const withToken = (login: Login, init: RequestInit = {}): RequestInit => ({
+export const withToken = (login: Login, init: RequestInit = {}): RequestInit => ({
   ...init,
   headers: { ...init.headers, Authorization: `Bearer ${login.token}` },
 });

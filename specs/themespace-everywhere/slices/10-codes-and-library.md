@@ -13,26 +13,47 @@ like all … mine. explore etc".
   nothing looks alike and no words appear. 21⁵ is about 4 million. Case,
   spaces and dashes are ignored on input. Readers accept 5 to 8 letters, so
   codes can grow.
-- **Made from the theme.** SHA-256 of the theme's canonical JSON
-  (`JSON.stringify(parseTheme(theme))`). The same theme always has the same
-  code, and an edited theme has another. If a different theme already has the
-  code, the next attempt's hash is used.
-- **A code never changes meaning.** It points at a stored copy, so a later
-  version of the theme gets its own code.
-- **A code isn't a secret.** Four million can be guessed through. Wherever one
-  is made for an unpublished theme, the page says anyone with it can open the
-  theme.
-- Themes shipped with ThemeSpace (starters and catalogue) have fixed codes,
-  generated into the Rust crate, so they work offline. Changing a shipped
-  theme changes its code: keep the old version readable if it was released.
-- Publishing gives a code. A signed-in person can get one for a theme that
-  isn't published. Reading one needs no account.
+- **A code names a theme; sharing decides who it opens for.** Asked for on
+  2026-12-19: "code shouldnt let u see it. sometimes u want to use a code for
+  urself". Every theme saved to an account has a code, and keeps it through
+  edits and changes of sharing.
 
-`GET /api/codes/<code>` → `{ code, theme }`, or 404.
-`POST /api/codes` with a theme (signed in, same origin) → `{ code }`.
+| Sharing | Who the code and link open for | On Explore |
+|---|---|---|
+| **Private** (the start) | Only the owner, signed in. It opens the theme as saved | No |
+| **Anyone with the code** | Everyone. It opens the version last shared | No |
+| **Public** | Everyone. It opens the version last shared | Yes |
+
+- Sharing again releases the theme as it's saved now. Until then, edits stay
+  with the owner.
+- Going back to private, or deleting the saved theme, takes it off Explore and
+  closes its code and pages to everyone else. Copies already added to an app
+  stay there; the page says so.
+- A private code and a code nobody has get the same answer, so codes can't be
+  used to find out what exists.
+- "Anyone with the code" isn't a secret: four million codes can be tried.
+  Wrong codes are limited to 30 a minute from one address, and the page never
+  calls this setting private.
+- These codes are random, so a code says nothing about a private theme.
+- Explore lists the newest version of each public theme, since one code stands
+  for them all. Links to older versions keep working while it's public.
+- Themes shipped with ThemeSpace (starters and catalogue) have fixed codes made
+  from their content, generated into the Rust crate, so they work offline.
+  Changing a shipped theme changes its code: keep the old version readable if
+  it was released.
+
+`GET /api/codes/<code>` → `{ code, theme, access, mine }`, or 404. It takes
+the site's session or a device's token.
+`PUT /api/sharing/<theme ID>` with `{ access }` (`private`, `code` or
+`public`; signed in, same origin) → `{ code, access, changed }`. It releases
+the saved theme, so save first.
+`GET /api/library` gives each theme the same `sharing` fields; `changed` means
+edits nobody else sees yet.
+`POST /api/themes` still publishes a theme, and makes it public.
 `GET /api/themes?q=<text>` searches names and authors; each entry has `code`.
 `/themes/<code>` opens the theme. The CLI takes a code anywhere it takes a
-theme.
+theme, and sends its sign-in so your private codes work. The Rust panels have
+no sign-in yet, so they open shared codes only.
 
 ## The catalogue
 

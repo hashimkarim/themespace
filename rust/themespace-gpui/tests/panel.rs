@@ -356,7 +356,7 @@ mod online {
         app.click("Add theme", cx);
         app.fill("Code", "BBBBD", cx);
         app.press("enter", cx);
-        assert!(app.shows("No theme has the code BBBBD.", cx));
+        assert!(app.shows("No theme has the code BBBBD, or it's private.", cx));
         app.fill("Code", "bbb-bc", cx);
         app.click("Add", cx);
         assert!(app.shows("Now using Shared one.", cx));

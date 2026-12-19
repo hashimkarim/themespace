@@ -95,7 +95,7 @@ import {
 } from "@/lib/color-tools";
 import { importNativeTheme } from "@/lib/importers";
 import type { PublishedTheme } from "@/lib/store";
-import { canonical, codeFor, readCode } from "@/lib/codes";
+import { canonical, codeFor, readCode, type Access } from "@/lib/codes";
 import {
   attachFonts,
   fontRoleLabels,
@@ -109,6 +109,7 @@ import { FontPacksPage, newPackId } from "./font-packs";
 import { FontPicker } from "./font-picker";
 import { AccessibilityReport } from "./accessibility-report";
 import { DescribeTheme } from "./describe-theme";
+import { ShareTheme, accessNames } from "./share-theme";
 import { useLibrary } from "./use-library";
 
 type View =
@@ -127,8 +128,9 @@ type Entry = {
   publishedAt?: string;
   preset?: boolean;
   code?: string;
-  /** Opened by its code, which doesn't need it to be published. */
-  shared?: boolean;
+  /** Who can open it, when it was opened by its code. */
+  access?: Access;
+  mine?: boolean;
 };
 type History = { present: Theme; past: Theme[]; future: Theme[] };
 type Action =
@@ -380,13 +382,8 @@ export function ThemeSpace({
     [modeFilter, setModeFilter] = useState("All appearances"),
     [targetFilter, setTargetFilter] = useState("All integrations");
   const [exportOpen, setExportOpen] = useState(false),
-    [publishOpen, setPublishOpen] = useState(false),
-    [shareOpen, setShareOpen] = useState(false),
-    [shareCode, setShareCode] = useState<{ body: string; code: string }>(),
-    [shareError, setShareError] = useState(""),
-    [sharing, setSharing] = useState(false),
-    [publishing, setPublishing] = useState(false),
-    [publishError, setPublishError] = useState("");
+    // "draft" follows the Studio; a theme is one picked elsewhere.
+    [shareTarget, setShareTarget] = useState<Theme | "draft">();
   const [exportTheme, setExportTheme] = useState<Theme>(theme);
   const [imagePaletteOpen, setImagePaletteOpen] = useState(false);
   const [describeOpen, setDescribeOpen] = useState(false);
@@ -408,9 +405,7 @@ export function ThemeSpace({
   const myPacks = library.items.flatMap((i) =>
       i.kind === "fonts" ? [i.item] : [],
     ),
-    myThemes = library.items.flatMap((i) =>
-      i.kind === "theme" ? [i.item] : [],
-    ),
+    myThemes = library.items.flatMap((i) => (i.kind === "theme" ? [i] : [])),
     attachable: FontPack[] = [
       ...myPacks,
       ...starterPacks,
@@ -775,8 +770,8 @@ export function ThemeSpace({
           setView("theme");
         } else
           (readCode(id)
-            ? request<{ code: string; theme: Theme }>(`/api/codes/${id}`).then(
-                (found): Entry => ({ ...found, id, version: 1, shared: true }),
+            ? request<Omit<Entry, "id" | "version">>(`/api/codes/${id}`).then(
+                (found): Entry => ({ ...found, id, version: 1 }),
               )
             : request<Entry>(`/api/themes/${encodeURIComponent(id)}`)
           )
@@ -959,7 +954,7 @@ export function ThemeSpace({
       event.target.value = "";
     }
   }
-  async function shareThemeLink() {
+  async function shareThemeLink(theme: Theme) {
     try {
       const encoded = encodeThemeShare(theme);
       const url = `${window.location.origin}/#share=${encoded}`;
@@ -969,62 +964,22 @@ export function ThemeSpace({
       notify("Clipboard unavailable. Download Source JSON instead.");
     }
   }
-  const draftBody = JSON.stringify(theme);
-  async function makeCode() {
-    setSharing(true);
-    setShareError("");
-    try {
-      const { code } = await request<{ code: string }>("/api/codes", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(user ? { "X-ThemeSpace-Owner": user.id } : {}),
-        },
-        body: draftBody,
-      });
-      setShareCode({ body: draftBody, code });
-    } catch (error) {
-      setShareError(
-        error instanceof Error ? error.message : "Couldn't make a code.",
-      );
-    } finally {
-      setSharing(false);
-    }
-  }
+  const shareTheme =
+      shareTarget === "draft" ? draftSnapshot(theme) : shareTarget,
+    shareSaved = library.items.find(
+      (i) => i.kind === "theme" && i.id === shareTheme?.id,
+    );
   async function openCode(code: string) {
     try {
-      const found = await request<{ code: string; theme: Theme }>(
+      const found = await request<Entry & { code: string }>(
         `/api/codes/${code}`,
       );
       setDetailMode(undefined);
-      navigate("theme", { ...found, id: found.code, version: 1, shared: true });
+      navigate("theme", { ...found, id: found.code, version: 1 });
     } catch (error) {
       notify(
         error instanceof Error ? error.message : "Couldn't open that code.",
       );
-    }
-  }
-  async function publish() {
-    setPublishing(true);
-    setPublishError("");
-    try {
-      const entry = await request<PublishedTheme>("/api/themes", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(user ? { "X-ThemeSpace-Owner": user.id } : {}),
-        },
-        body: JSON.stringify(theme),
-      });
-      setPublishOpen(false);
-      navigate("theme", entry);
-      notify(`Published ${theme.name} · version ${entry.version}.`);
-    } catch (error) {
-      setPublishError(
-        error instanceof Error ? error.message : "Publishing failed.",
-      );
-    } finally {
-      setPublishing(false);
     }
   }
   // The pickers edit colours, so they show them before contrast.
@@ -1034,6 +989,10 @@ export function ThemeSpace({
         .toLowerCase()
         .includes(exportSearch.toLowerCase()),
     );
+  /** The saved theme behind the page, when it's yours. */
+  const ownDetail = myThemes.find(
+    (i) => i.sharing && i.sharing.code === detail?.code,
+  );
   const selectedCount = theme.targets.length,
     activeTheme = view === "theme" && detail ? detail.theme : theme;
   const [detailMode, setDetailMode] = useState<Appearance | undefined>();
@@ -1211,14 +1170,11 @@ export function ThemeSpace({
                   </button>
                   <button
                     className="secondary-button"
-                    onClick={() => {
-                      setPublishError("");
-                      setPublishOpen(true);
-                    }}
+                    onClick={() => setShareTarget("draft")}
                     disabled={!loaded}
                   >
-                    <Globe2 size={14} />
-                    Publish theme
+                    <Link2 size={14} />
+                    Share
                   </button>
                 </div>
               </div>
@@ -1276,17 +1232,6 @@ export function ThemeSpace({
                   >
                     <Upload size={13} />
                     Import
-                  </button>
-                  <button
-                    className="text-button"
-                    title="Share this draft with a code or a link"
-                    onClick={() => {
-                      setShareError("");
-                      setShareOpen(true);
-                    }}
-                  >
-                    <Link2 size={13} />
-                    Share
                   </button>
                   <button
                     className="text-button"
@@ -1781,8 +1726,8 @@ export function ThemeSpace({
                           </p>
                         )}
                         <p className="small muted">
-                          Publish an immutable version when you are ready. Your
-                          draft stays private to your workspace.
+                          Your draft stays private. When you share it, you
+                          choose who can open it.
                         </p>
                       </div>
                     )}
@@ -2088,7 +2033,7 @@ export function ThemeSpace({
                         : " · saved in this browser"}
                     </span>
                   </div>
-                  {myThemes.map((own) => (
+                  {myThemes.map(({ item: own, sharing }) => (
                     <div key={own.id} className="panel preset-row">
                       <span
                         className="theme-color-dot"
@@ -2103,6 +2048,20 @@ export function ThemeSpace({
                             ? "Own fonts"
                             : "Colors only")}
                       </span>
+                      {sharing && (
+                        <span className="small muted">
+                          {accessNames[sharing.access]}
+                          {sharing.changed && " · changes not shared"} ·{" "}
+                          <span className="theme-code">{sharing.code}</span>
+                        </span>
+                      )}
+                      <button
+                        className="secondary-button"
+                        aria-label={`Share ${own.name}`}
+                        onClick={() => setShareTarget(own)}
+                      >
+                        Share
+                      </button>
                       <button
                         className="secondary-button"
                         onClick={() => {
@@ -2116,12 +2075,20 @@ export function ThemeSpace({
                       <button
                         className="icon-button"
                         aria-label={`Delete ${own.name}`}
-                        onClick={() =>
-                          void attempt(
-                            () => library.remove("theme", own.id),
-                            `Deleted ${own.name}.`,
+                        onClick={() => {
+                          if (
+                            sharing &&
+                            sharing.access !== "private" &&
+                            !window.confirm(
+                              `Delete ${own.name}? Its code and pages will stop opening for everyone.`,
+                            )
                           )
-                        }
+                            return;
+                          void attempt(async () => {
+                            await library.remove("theme", own.id);
+                            await refreshCatalog();
+                          }, `Deleted ${own.name}.`);
+                        }}
                       >
                         <X size={15} />
                       </button>
@@ -2455,8 +2422,12 @@ export function ThemeSpace({
                   <p className="eyebrow">
                     {detail.preset
                       ? "A STARTER FOR YOUR NEXT THEME"
-                      : detail.shared
-                        ? "SHARED WITH A CODE"
+                      : detail.access
+                        ? {
+                            private: "PRIVATE · ONLY YOU CAN OPEN IT",
+                            code: "SHARED WITH A CODE",
+                            public: "PUBLIC THEME",
+                          }[detail.access]
                         : `PUBLISHED THEME · VERSION ${detail.version}`}
                   </p>
                   <h1>{detail.theme.name}</h1>
@@ -2465,6 +2436,17 @@ export function ThemeSpace({
                   </p>
                 </div>
                 <div className="detail-actions">
+                  {(detail.mine || ownDetail) && (
+                    <button
+                      className="secondary-button"
+                      onClick={() =>
+                        setShareTarget(ownDetail?.item ?? detail.theme)
+                      }
+                    >
+                      <Link2 size={14} />
+                      Share
+                    </button>
+                  )}
                   <CodeButton
                     entry={detail}
                     onCopy={(code) => void copy(code)}
@@ -2666,107 +2648,38 @@ export function ThemeSpace({
           )}
         </Modal>
         <Modal
-          open={publishOpen}
-          onOpenChange={setPublishOpen}
-          title="Share your kind of color."
-          description="Publish a snapshot to this ThemeSpace collection. Further edits remain in your draft."
+          open={!!shareTheme}
+          onOpenChange={(open) => !open && setShareTarget(undefined)}
+          title={`Share ${shareTheme?.name ?? "this theme"}`}
+          description="Type its code in an app or on Explore to open it."
         >
-          <div className="publish-summary">
-            <div className="publish-colors">
-              {baseRoles.map((role) => (
-                <span key={role} style={{ background: c[role] }} />
-              ))}
-            </div>
-            <h2>{theme.name}</h2>
-            <p>{theme.description}</p>
-            <div className="small muted">
-              By {theme.author} · {theme.license} · {selectedCount} integrations
-            </div>
-          </div>
-          {publishError && <p className="error-text">{publishError}</p>}
-          {user ? (
-            <button
-              className="primary-button"
-              disabled={
-                publishing || !theme.name.trim() || !theme.author.trim()
+          {shareTheme && (
+            <ShareTheme
+              theme={shareTheme}
+              sharing={
+                shareSaved?.kind === "theme" ? shareSaved.sharing : undefined
               }
-              onClick={() => void publish()}
-            >
-              {publishing ? (
-                <LoaderCircle size={14} className="spin" />
-              ) : (
-                <Globe2 size={14} />
-              )}
-              Publish this version
-            </button>
-          ) : (
-            // Sign-in must start with the draft staged by this publication dialog.
-            // eslint-disable-next-line @next/next/no-html-link-for-pages
-            <a className="primary-button" href="/account" onClick={stageSignIn}>
-              Sign in to publish
-            </a>
+              edited={
+                !shareSaved ||
+                JSON.stringify(shareSaved.item) !== canonical(shareTheme)
+              }
+              signedIn={!!user}
+              onSignIn={stageSignIn}
+              onShare={async (access) => {
+                await library.share(shareTheme, access);
+                notify(
+                  {
+                    private: `${shareTheme.name} is private.`,
+                    code: `Anyone with the code can open ${shareTheme.name}.`,
+                    public: `${shareTheme.name} is on Explore.`,
+                  }[access],
+                );
+                void refreshCatalog();
+              }}
+              onCopy={(text) => void copy(text)}
+              onCopyWhole={() => void shareThemeLink(shareTheme)}
+            />
           )}
-          <p className="small muted centered">
-            Visible to people who can access this ThemeSpace instance.
-          </p>
-        </Modal>
-        <Modal
-          open={shareOpen}
-          onOpenChange={setShareOpen}
-          title="Share this theme."
-          description="Others get the theme as it is now. Later edits stay in your draft."
-        >
-          <div className="share-choice">
-            <h2>With a code</h2>
-            <p>
-              Five letters to type into an app that uses ThemeSpace, the command
-              line, or the search on Explore. Anyone with the code can open the
-              theme.
-            </p>
-            {shareCode?.body === draftBody ? (
-              <div className="share-code">
-                <span className="theme-code">{shareCode.code}</span>
-                <button
-                  className="secondary-button"
-                  onClick={() => void copy(shareCode.code)}
-                >
-                  <Copy size={14} />
-                  Copy
-                </button>
-              </div>
-            ) : user ? (
-              <button
-                className="primary-button"
-                disabled={sharing || !theme.name.trim() || !theme.author.trim()}
-                onClick={() => void makeCode()}
-              >
-                {sharing && <LoaderCircle size={14} className="spin" />}
-                Get a code
-              </button>
-            ) : (
-              // Sign-in must start with the draft staged, as for publishing.
-              // eslint-disable-next-line @next/next/no-html-link-for-pages
-              <a
-                className="primary-button"
-                href="/account"
-                onClick={stageSignIn}
-              >
-                Sign in to get a code
-              </a>
-            )}
-            {shareError && <p className="error-text">{shareError}</p>}
-          </div>
-          <div className="share-choice">
-            <h2>With a link</h2>
-            <p>A long link that holds the whole theme. It needs no account.</p>
-            <button
-              className="secondary-button"
-              onClick={() => void shareThemeLink()}
-            >
-              <Link2 size={14} />
-              Copy link
-            </button>
-          </div>
         </Modal>
         {toast && (
           <div className="toast" role="status">

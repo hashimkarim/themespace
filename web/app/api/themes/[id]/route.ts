@@ -1,6 +1,7 @@
 import { apiFailure, database } from "@/lib/store";
 import {
   publishedColumns,
+  stillPublic,
   toPublished,
   type PublishedRow,
 } from "@/lib/theme-codes";
@@ -14,7 +15,7 @@ export async function GET(
       db = await database();
     const row = await db
       .prepare(
-        `SELECT ${publishedColumns} FROM published_themes WHERE id = ?`,
+        `SELECT ${publishedColumns} FROM published_themes p WHERE p.id = ? AND ${stillPublic}`,
       )
       .bind(id)
       .first<PublishedRow>();

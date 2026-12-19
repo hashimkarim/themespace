@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+import { presets } from "../../web/lib/theme";
 
 const cli = fileURLToPath(new URL("../dist/themespace.mjs", import.meta.url));
 
@@ -44,6 +45,9 @@ async function start(t: TestContext, answers: string[], page?: string) {
       if (request.method === "DELETE") live.delete(token);
       return reply(200, { user: live.has(token) ? { displayName: "Ada" } : null });
     }
+    if (request.url === "/api/codes/SHJLK" && live.has(token))
+      return reply(200, { code: "SHJLK", theme: { ...presets[1], name: "My private one" } });
+    if (request.url === "/api/themes") return reply(200, { themes: [] });
     reply(404, {});
   });
   await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
@@ -126,4 +130,18 @@ test("a sign-in page on another site is refused", async (t) => {
   const login = await run("login");
   assert.equal(login.code, 1);
   assert.doesNotMatch(login.out, /elsewhere/);
+});
+
+test("a private theme's code opens with your sign-in, sent only to its server", async (t) => {
+  const { run, file } = await start(t, ["approve"]);
+  const bat = join(file, "../../bat");
+  await mkdir(bat, { recursive: true });
+  await writeFile(join(bat, "config"), "");
+  const apply = () => run("apply", "shj-lk", "--app", "bat", "--dry-run");
+  assert.match((await apply()).out, /no code you can open.*themespace login/);
+  await run("login");
+  assert.match((await apply()).out, /My private one/);
+  const saved = JSON.parse(await readFile(file, "utf8")) as object;
+  await writeFile(file, JSON.stringify({ ...saved, server: "http://127.0.0.1:1" }));
+  assert.match((await apply()).out, /no code you can open/);
 });

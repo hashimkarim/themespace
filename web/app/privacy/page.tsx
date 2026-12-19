@@ -97,9 +97,9 @@ export default function PrivacyPage() {
             <p>
               Describing a theme uses an AI you connect yourself, through a host
               you run. Your browser talks to that host directly: your words, its
-              answers, and your key or sign-in never pass through ThemeSpace. The
-              connection is forgotten when you close the page, unless you choose
-              to stay connected in that browser.
+              answers, and your key or sign-in never pass through ThemeSpace.
+              The connection is forgotten when you close the page, unless you
+              choose to stay connected in that browser.
             </p>
           </section>
 
@@ -116,13 +116,13 @@ export default function PrivacyPage() {
                 <strong>Optional accounts:</strong> If you create an account on{" "}
                 <code>themespace.app</code>, we store your display name, email
                 address, securely hashed password, session cookie, private saved
-                draft, and any themes you explicitly publish to the Explore
-                collection.
+                draft, and the themes and font packs you save, share or publish.
               </li>
               <li>
-                <strong>Published themes:</strong> Themes you choose to publish
-                are public, versioned snapshots visible to anyone visiting
-                ThemeSpace.
+                <strong>Sharing:</strong> A saved theme is private until you
+                share it. You can open it to anyone with its code, or make it
+                public on Explore, and make it private again at any time. Copies
+                people already took stay with them.
               </li>
             </ul>
           </section>

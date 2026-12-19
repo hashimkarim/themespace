@@ -123,13 +123,21 @@ export const publishedThemes = sqliteTable(
     ),
   ],
 );
-/** The exact theme each code stands for. A row never changes. */
-export const themeCodes = sqliteTable("theme_codes", {
-  code: text("code").primaryKey(),
-  body: text("body").notNull(),
-  ownerId: text("owner_id").notNull(),
-  createdAt: text("created_at").notNull(),
-});
+/** Each saved theme's code, and who else it opens for. */
+export const themeSharing = sqliteTable(
+  "theme_sharing",
+  {
+    code: text("code").primaryKey(),
+    ownerId: text("owner_id").notNull(),
+    itemId: text("item_id").notNull(),
+    access: text("access").notNull(),
+    /** The version last shared; none while private. */
+    body: text("body"),
+  },
+  (table) => [
+    uniqueIndex("idx_sharing_owner_item").on(table.ownerId, table.itemId),
+  ],
+);
 /** Private presets a person edits on any of their devices. */
 export const libraryItems = sqliteTable(
   "library_items",

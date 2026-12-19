@@ -19,7 +19,8 @@ export async function database() {
       "CREATE TABLE IF NOT EXISTS published_themes (id TEXT PRIMARY KEY NOT NULL, owner_id TEXT NOT NULL, source_id TEXT NOT NULL, body TEXT NOT NULL, version INTEGER NOT NULL, published_at TEXT NOT NULL)",
       "CREATE INDEX IF NOT EXISTS idx_themes_published_at ON published_themes(published_at)",
       "CREATE UNIQUE INDEX IF NOT EXISTS idx_themes_owner_source_version ON published_themes(owner_id, source_id, version)",
-      "CREATE TABLE IF NOT EXISTS theme_codes (code TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL, owner_id TEXT NOT NULL, created_at TEXT NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS theme_sharing (code TEXT PRIMARY KEY NOT NULL, owner_id TEXT NOT NULL, item_id TEXT NOT NULL, access TEXT NOT NULL, body TEXT)",
+      "CREATE UNIQUE INDEX IF NOT EXISTS idx_sharing_owner_item ON theme_sharing(owner_id, item_id)",
       "CREATE TABLE IF NOT EXISTS library_items (owner_id TEXT NOT NULL, kind TEXT NOT NULL, item_id TEXT NOT NULL, body TEXT NOT NULL, revision INTEGER NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (owner_id, kind, item_id))",
       "CREATE TABLE IF NOT EXISTS published_fonts (id TEXT PRIMARY KEY NOT NULL, owner_id TEXT NOT NULL, source_id TEXT NOT NULL, body TEXT NOT NULL, version INTEGER NOT NULL, published_at TEXT NOT NULL)",
       "CREATE INDEX IF NOT EXISTS idx_fonts_published_at ON published_fonts(published_at)",
@@ -74,7 +75,9 @@ export async function requireLibraryReader(request: Request) {
  */
 export async function requireLibraryOwner(request: Request) {
   const origin = request.headers.get("origin");
-  const extension = /^(chrome|moz)-extension:\/\/[a-z0-9-]+$/i.test(origin ?? "");
+  const extension = /^(chrome|moz)-extension:\/\/[a-z0-9-]+$/i.test(
+    origin ?? "",
+  );
   if (!extension) return requireOwner(request);
   if (
     request.headers.get("x-themespace-companion") !== "1" ||
@@ -131,7 +134,10 @@ export function checkTargets(theme: Theme) {
       (id) => !targets.some((t) => t.id === id && t.status === "export"),
     )
   )
-    throw new ApiError("One of the selected export targets is unavailable.", 400);
+    throw new ApiError(
+      "One of the selected export targets is unavailable.",
+      400,
+    );
   return theme;
 }
 export async function readTheme(request: Request) {

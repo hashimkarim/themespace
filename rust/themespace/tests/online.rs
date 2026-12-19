@@ -48,7 +48,7 @@ fn a_code_brings_its_theme() {
     let found = online::by_code(&address, "shj-lk").unwrap();
     assert_eq!((found.theme, found.code.as_str()), (nord.clone(), "SHJLK"));
     let refused = || online::by_code(&address, "SHJLK").unwrap_err().to_string();
-    assert_eq!(refused(), "No theme has the code SHJLK.");
+    assert_eq!(refused(), "No theme has the code SHJLK, or it's private.");
     assert!(refused().contains("couldn't answer"));
     assert!(
         refused().contains("couldn't answer"),

@@ -326,7 +326,7 @@ mod online {
             press(&mut h, "Add");
             wait_for(&mut h, then);
         };
-        add("BBBBD", "No theme has the code BBBBD.");
+        add("BBBBD", "No theme has the code BBBBD, or it's private.");
         add("bbb-bc", "Now using Shared one.");
         assert!(h.state().settings.uses("shared", Light));
         assert_eq!(

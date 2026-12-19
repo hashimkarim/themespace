@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "69c7591c-fab8-472e-8966-728196323c7e",
+  "id": "5bb71db4-25ca-4f17-83d5-6a8003b86ee8",
   "prevId": "872f4440-9c73-41ba-9bde-08ba010c491a",
   "tables": {
     "auth_account": {
@@ -601,20 +601,13 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "theme_codes": {
-      "name": "theme_codes",
+    "theme_sharing": {
+      "name": "theme_sharing",
       "columns": {
         "code": {
           "name": "code",
           "type": "text",
           "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "body": {
-          "name": "body",
-          "type": "text",
-          "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
@@ -625,15 +618,38 @@
           "notNull": true,
           "autoincrement": false
         },
-        "created_at": {
-          "name": "created_at",
+        "item_id": {
+          "name": "item_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "access": {
+          "name": "access",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "idx_sharing_owner_item": {
+          "name": "idx_sharing_owner_item",
+          "columns": [
+            "owner_id",
+            "item_id"
+          ],
+          "isUnique": true
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

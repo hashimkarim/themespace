@@ -1,9 +1,17 @@
+import type { Sharing } from "./codes";
 import { parseFontPack, type FontPack } from "./fonts";
 import { parseTheme, type Theme } from "./theme";
 
 /** A person's own presets, kept apart from the Studio draft and from publishing. */
 export type LibraryItem =
-  | { kind: "theme"; id: string; item: Theme; revision: number }
+  | {
+      kind: "theme";
+      id: string;
+      item: Theme;
+      revision: number;
+      /** Its code and who can open it; none for themes kept in a browser. */
+      sharing?: Sharing;
+    }
   | { kind: "fonts"; id: string; item: FontPack; revision: number };
 export type LibraryKind = LibraryItem["kind"];
 

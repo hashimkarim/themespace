@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import type { Access } from "@/lib/codes";
 import type { LibraryItem, LibraryKind } from "@/lib/library";
 import { parseLibraryItem } from "@/lib/library";
 import type { FontPack } from "@/lib/fonts";
@@ -94,7 +95,22 @@ export function useLibrary(userId: string | undefined, ready: boolean) {
         body: JSON.stringify({ item, revision: known?.revision ?? null }),
       },
     );
-    setItems([{ kind, id: item.id, item, revision } as LibraryItem, ...rest]);
+    setItems([
+      { ...known, kind, id: item.id, item, revision } as LibraryItem,
+      ...rest,
+    ]);
+    // Its code, and whether others are behind.
+    if (kind === "theme") await refresh();
+  };
+  /** Saves a theme, then sets who can open it. */
+  const share = async (theme: Theme, access: Access) => {
+    if (!userId) throw new Error("Sign in to share this theme.");
+    await save("theme", theme);
+    await send(`/api/sharing/${theme.id}`, userId, {
+      method: "PUT",
+      body: JSON.stringify({ access }),
+    });
+    await refresh();
   };
   const remove = async (kind: LibraryKind, id: string) => {
     const known = items.find((i) => i.kind === kind && i.id === id);
@@ -108,5 +124,5 @@ export function useLibrary(userId: string | undefined, ready: boolean) {
     );
     setItems(rest);
   };
-  return { items, error, refresh, save, remove };
+  return { items, error, refresh, save, share, remove };
 }

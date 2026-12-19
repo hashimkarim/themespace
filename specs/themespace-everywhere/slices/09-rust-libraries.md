@@ -28,15 +28,18 @@ read colours from `themespace` directly.
   ships. A web test fails when the files are out of date.
 - **Same rules as `parseTheme`.** What the website refuses, the crate refuses,
   with the same limits (`docs/theme-format.md`). Unknown fields are dropped.
-- **Settings an app saves:** the theme, system/light/dark, and nothing else.
-  It is one serde value; the app decides where it goes.
+- **Settings an app saves:** the theme in use, system/light/dark, and the
+  themes the person added. It is one serde value; the app decides where it
+  goes.
 - **The panel:** system/light/dark, the theme list, contrast, glass, radius,
-  spacing, interface and code text size, import (paste theme JSON), export
+  spacing (egui only: gpui-kit has no app-wide spacing), interface and code
+  text size, import (paste theme JSON), export
   (copy theme JSON), and a link to ThemeSpace. It reports changes; the app
   saves them. Each section can be turned off.
 - **Fonts:** GPUI uses a named family if it's installed. egui draws only fonts
   the app loads as bytes and panics on an unknown family, so `themespace-egui`
-  applies sizes and uses a theme's family only when the app has registered it.
+  applies sizes and leaves families to the app.
+- **Motion isn't applied** in GPUI; gpui-kit has no setting for it.
 - **No accounts.** The account option of slice 08 comes later, if wanted.
 
 ## Prove first

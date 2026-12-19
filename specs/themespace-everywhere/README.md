@@ -13,7 +13,7 @@ has contrast, glass and code size on the local branch `feat/theme-controls`
 (see `docs/theme-format.md`); this feature builds on it but doesn't need it
 merged first.
 
-**Pick up at slice 02, 03 or 09** (independent; 02 needs the owner's npm
+**Pick up at slice 02 or 03** (independent; 02 needs the owner's npm
 account). hashstack has replied (slice 06): its first step needs only slices 02 and 05. Work on a branch, one slice at a time; each slice
 leaves something runnable and its tests green before the next starts.
 
@@ -33,7 +33,7 @@ leaves something runnable and its tests green before the next starts.
 - [ ] 06 hashstack handoff — `slices/06-hashstack.md`
 - [ ] 07 Sync the apps and projects you chose — `slices/07-sync.md`
 - [ ] 08 The theme panel package, recommended by the skill — `slices/08-theme-panel.md`
-- [ ] 09 Rust libraries for egui and GPUI — `slices/09-rust-libraries.md`
+- [x] 09 Rust libraries for egui and GPUI — `slices/09-rust-libraries.md`
 
 Update this section (status, pickup point, ticks) before you end a pass.
 

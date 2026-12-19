@@ -1,0 +1,29 @@
+[package]
+name = "themespace-gpui"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "ThemeSpace themes and a ready-made appearance panel for GPUI apps built with gpui-kit."
+repository = "https://github.com/hashimkarim/themespace"
+homepage = "https://themespace.app"
+keywords = ["gpui", "gpui-kit", "theme", "dark-mode"]
+
+[dependencies]
+gpui-kit = { version = "1", default-features = false, features = ["gpui-pre", "component"] }
+serde_json = "1"
+themespace = { version = "0.1.0", path = "../themespace" }
+
+[dev-dependencies]
+# With syntax highlighting, because gpui-kit only then reads every name in its theme format.
+gpui-kit = { version = "1", default-features = false, features = ["gpui-pre", "component", "assets", "x11", "test-support", "tree-sitter"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+# Draws the panel offscreen; run by hand (see the file).
+[[test]]
+name = "pictures"
+path = "tests/pictures.rs"
+harness = false
+test = false
+
+# Its own workspace: see ../Cargo.toml.
+[workspace]

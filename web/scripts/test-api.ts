@@ -622,6 +622,21 @@ try {
   );
   assert.equal(await opened(), 404);
   assert.equal(await opened(other), 404, "A code isn't permission");
+  // Apps on other sites may read what anyone can, refusals too, and no more.
+  // The development server has its own rules for origins, so only the
+  // production build is asked from another site.
+  const elsewhere: HeadersInit = production
+    ? { Origin: "https://app.example" }
+    : {};
+  for (const [path, allowed] of [
+    ["/api/themes", "*"],
+    ["/api/codes/" + myCode, "*"],
+    ["/api/library", null],
+  ] as const) {
+    const r: Response = await fetch(origin + path, { headers: elsewhere });
+    assert.equal(r.headers.get("Access-Control-Allow-Origin"), allowed, path);
+    assert.equal(r.headers.get("Access-Control-Allow-Credentials"), null);
+  }
   assert.equal(await pageStatus("/themes/" + myCode, { Cookie: cookie }), 200);
   assert.equal(await pageStatus("/themes/" + myCode), 404);
   const refusal = async (code: string) =>

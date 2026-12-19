@@ -144,6 +144,14 @@ export async function readTheme(request: Request) {
   const raw = await readJson(request);
   return checkTargets(valid(() => parseTheme(raw)));
 }
+/**
+ * Lets pages on other sites read an answer, for the theme panels in people's
+ * apps. Browsers keep cookies out of it, so it only ever shows what anyone can see.
+ */
+export function forAnySite(response: Response) {
+  response.headers.set("Access-Control-Allow-Origin", "*");
+  return response;
+}
 export function apiFailure(error: unknown) {
   if (error instanceof ApiError)
     return Response.json({ error: error.message }, { status: error.status });

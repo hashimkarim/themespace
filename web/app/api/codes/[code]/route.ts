@@ -1,5 +1,5 @@
 import { bearerToken, getAccountUser, getTokenUser } from "@/lib/auth";
-import { apiFailure } from "@/lib/store";
+import { apiFailure, forAnySite } from "@/lib/store";
 import { themeByCode } from "@/lib/theme-codes";
 export const dynamic = "force-dynamic";
 export async function GET(
@@ -12,7 +12,7 @@ export async function GET(
     const user = token ? await getTokenUser(token) : await getAccountUser();
     const found = await themeByCode((await params).code, user?.id);
     const headers = { "Cache-Control": "private, no-store" };
-    return found
+    const answer = found
       ? Response.json(found, { headers })
       : Response.json(
           {
@@ -22,7 +22,8 @@ export async function GET(
           },
           { status: 404, headers },
         );
+    return forAnySite(answer);
   } catch (error) {
-    return apiFailure(error);
+    return forAnySite(apiFailure(error));
   }
 }

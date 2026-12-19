@@ -1,4 +1,10 @@
-import { apiFailure, database, readTheme, requireOwner } from "@/lib/store";
+import {
+  apiFailure,
+  database,
+  forAnySite,
+  readTheme,
+  requireOwner,
+} from "@/lib/store";
 import {
   publish,
   publishedColumns,
@@ -23,12 +29,14 @@ export async function GET(request: Request) {
             .bind(query, query)
         : db.prepare(`${listed} ORDER BY p.published_at DESC LIMIT 100`)
     ).all<PublishedRow>();
-    return Response.json(
-      { themes: await toPublished(rows.results) },
-      { headers: { "Cache-Control": "no-store" } },
+    return forAnySite(
+      Response.json(
+        { themes: await toPublished(rows.results) },
+        { headers: { "Cache-Control": "no-store" } },
+      ),
     );
   } catch (error) {
-    return apiFailure(error);
+    return forAnySite(apiFailure(error));
   }
 }
 export async function POST(request: Request) {

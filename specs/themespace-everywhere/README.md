@@ -14,7 +14,7 @@ has contrast, glass and code size on the local branch `feat/theme-controls`
 (see `docs/theme-format.md`); this feature builds on it but doesn't need it
 merged first.
 
-**Pick up at slice 10, then 02 or 04** (independent; 02 needs the owner's npm
+**Pick up at 02 or 04** (independent; 02 needs the owner's npm
 account). hashstack has replied (slice 06): its first step needs only slices 02 and 05. Work on a branch, one slice at a time; each slice
 leaves something runnable and its tests green before the next starts.
 
@@ -35,7 +35,7 @@ leaves something runnable and its tests green before the next starts.
 - [ ] 07 Sync the apps and projects you chose — `slices/07-sync.md`
 - [ ] 08 The theme panel package, recommended by the skill — `slices/08-theme-panel.md`
 - [x] 09 Rust libraries for egui and GPUI — `slices/09-rust-libraries.md`
-- [ ] 10 Theme codes and a theme library in the panels — `slices/10-codes-and-library.md`
+- [x] 10 Theme codes and a theme library in the panels — `slices/10-codes-and-library.md`
 
 Update this section (status, pickup point, ticks) before you end a pass.
 

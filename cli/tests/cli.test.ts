@@ -340,7 +340,8 @@ test("a code applies the theme it stands for", async () => {
   const server = createServer((request, response) => {
     asked.push(request.url ?? "");
     const found = request.url === "/api/codes/SHJLK";
-    response.writeHead(found ? 200 : 404, { "Content-Type": "application/json" });
+    const missing = request.url?.startsWith("/api/codes/") && !found;
+    response.writeHead(missing ? 404 : 200, { "Content-Type": "application/json" });
     response.end(JSON.stringify(found ? { code: "SHJLK", theme } : { themes: [] }));
   }).listen(0, "127.0.0.1");
   await new Promise((ready) => server.once("listening", ready));

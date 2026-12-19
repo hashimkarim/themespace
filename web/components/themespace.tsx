@@ -2124,7 +2124,9 @@ export function ThemeSpace({
                 </section>
               )}
               <div className="catalog-section-label">
-                <span>{filteredEntries.length} themes to make your own</span>
+                {(filteredEntries.length > 0 || !queryCode) && (
+                  <span>{filteredEntries.length} themes to make your own</span>
+                )}
                 {catalogLoading && (
                   <span>
                     <LoaderCircle size={12} className="spin" />
@@ -2205,7 +2207,7 @@ export function ThemeSpace({
                   </article>
                 ))}
               </div>
-              {!filteredEntries.length && !catalogLoading && (
+              {!filteredEntries.length && !catalogLoading && !queryCode && (
                 <div className="empty-state">
                   <Search />
                   <h2>No themes found.</h2>

@@ -15,14 +15,14 @@ export async function GET(request: Request) {
   try {
     const db = await database(),
       query = new URL(request.url).searchParams.get("q")?.trim().slice(0, 80);
-    const like = `%${(query ?? "").replace(/[\\%_]/g, "\\$&")}%`;
     const rows = await (
       query
         ? db
             .prepare(
-              `SELECT ${publishedColumns} FROM published_themes WHERE json_extract(body, '$.name') LIKE ? ESCAPE '\\' OR json_extract(body, '$.author') LIKE ? ESCAPE '\\' ORDER BY published_at DESC LIMIT 100`,
+              // Not LIKE: Workers refuse patterns over 50 bytes.
+              `SELECT ${publishedColumns} FROM published_themes WHERE instr(lower(json_extract(body, '$.name')), lower(?)) OR instr(lower(json_extract(body, '$.author')), lower(?)) ORDER BY published_at DESC LIMIT 100`,
             )
-            .bind(like, like)
+            .bind(query, query)
         : db.prepare(
             `SELECT ${publishedColumns} FROM published_themes ORDER BY published_at DESC LIMIT 100`,
           )

@@ -70,7 +70,8 @@ server.stderr.on("data", (chunk) => {
 const source = {
   ...structuredClone(presets[2]),
   id: "test-" + crypto.randomUUID(),
-  name: "API verification fixture",
+  // Its own name, because the Worker's local database outlives a run.
+  name: "API verification fixture " + crypto.randomUUID(),
 };
 async function json(response: Response) {
   return (await response.json()) as Record<string, unknown>;
